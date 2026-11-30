@@ -586,6 +586,8 @@ export default function SiteNav({ activePage }: Props) {
   return (
     <>
       <style>{`
+        /* phones/tablets: 16px fields so iOS doesn't zoom in on tap (desktop unchanged) */
+        @media (pointer:coarse){.qf-touch16 input,.qf-touch16 select,.qf-touch16 textarea{font-size:16px!important}}
         .sn-cart-order-btn{flex:1;min-width:140px;padding:12px 8px;font-size:clamp(12px,2.8vw,16px);white-space:nowrap;border-radius:8px;text-align:center;}
         @media(max-width:400px){
           .sn-cart-order-btn{min-width:120px;padding:10px 6px;font-size:12px;}
@@ -866,7 +868,7 @@ export default function SiteNav({ activePage }: Props) {
 
             {/* ── STEP 2: Checkout Form ── */}
             {cartStep === 2 && (
-              <div style={{ flex: 1, overflowY: "auto", padding: "1rem 1.3rem" }}>
+              <div className="qf-touch16" style={{ flex: 1, overflowY: "auto", padding: "1rem 1.3rem" }}>
                 {/* Order summary (collapsed) */}
                 <div style={{ background: "#f9fafb", borderRadius: "10px", padding: "10px 14px", marginBottom: "1.2rem" }}>
                   <p style={{ margin: "0 0 6px", fontSize: "11px", fontWeight: 700, color: "#374151", textTransform: "uppercase", letterSpacing: "0.5px" }}>Order Summary ({cartItems.length} items)</p>
@@ -1107,7 +1109,7 @@ export default function SiteNav({ activePage }: Props) {
       {waPopupOpen && (
         <>
           <div onClick={() => !waLoading && setWaPopupOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 500, backdropFilter: "blur(3px)" }} />
-          <div style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%,-50%)", background: "#fff", borderRadius: "18px", padding: "2rem", width: "clamp(300px,90vw,420px)", maxHeight: "92vh", overflowY: "auto", zIndex: 600, boxShadow: "0 24px 60px rgba(0,0,0,0.2)" }}>
+          <div className="qf-touch16" style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%,-50%)", background: "#fff", borderRadius: "18px", padding: "2rem", width: "clamp(300px,90vw,420px)", maxHeight: "92vh", overflowY: "auto", zIndex: 600, boxShadow: "0 24px 60px rgba(0,0,0,0.2)" }}>
             <div style={{ textAlign: "center", marginBottom: "1.3rem", position: "relative" }}>
               <button onClick={() => !waLoading && setWaPopupOpen(false)} style={{ position: "absolute", right: 0, top: 0, background: "none", border: "none", fontSize: "20px", cursor: "pointer", color: "#6b7280" }}>✕</button>
               <div style={{ width: "48px", height: "48px", borderRadius: "50%", background: "#25d366", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>

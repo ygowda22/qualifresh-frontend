@@ -150,6 +150,8 @@ export default function CheckoutPage() {
         .ck-card{background:#fff;border-radius:16px;padding:1.8rem;box-shadow:0 2px 16px rgba(0,0,0,.07);border:1px solid #f1f5f9;}
         .ck-field-label{display:block;font-size:12px;font-weight:700;color:#374151;margin-bottom:5px;}
         .ck-err{color:#ef4444;font-size:12px;margin-top:4px;}
+        /* phones/tablets: 16px fields so iOS doesn't zoom in on tap (desktop unchanged) */
+        @media (pointer:coarse){.qf-touch16 input,.qf-touch16 select,.qf-touch16 textarea{font-size:16px!important}}
         .btn-g{background:#2d8a4e;color:#fff;border:none;border-radius:9px;cursor:pointer;font-weight:700;transition:background .2s;}
         .btn-g:hover{background:#1f6b3a;}
         nextjs-portal{display:none!important}
@@ -197,7 +199,7 @@ export default function CheckoutPage() {
         <div className="ck-grid">
 
           {/* ── LEFT: DELIVERY FORM ── */}
-          <div className="ck-card">
+          <div className="ck-card qf-touch16">
             <h2 style={{ fontSize: "1.1rem", fontWeight: 800, color: "#0f1a0f", margin: "0 0 1.4rem" }}>Delivery Details</h2>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>

@@ -82,7 +82,7 @@ export default function InvoiceHtml({ m, qr }: { m: InvoiceModel; qr: QrMatrix }
                     {m.customer.address && <div style={{ fontSize: "8pt", marginTop: mm(0.4), ...clamp(3), ...kr(m.customer.address) }}>{m.customer.address}</div>}
                   </div>
                   <div style={{ width: mm(62) }}>
-                    {[["Invoice No.:", m.orderNumber], ["Order Date:", m.dateText], ["Delivery Date:", m.delivery]].map(([k, v]) => (
+                    {[["Invoice No.:", m.orderNumber], ["Order Date:", m.orderDateText], ["Delivery Date:", m.delivery]].map(([k, v]) => (
                       <div key={k} style={{ display: "flex", marginBottom: mm(0.8) }}>
                         <span style={{ width: mm(24), color: LINE, fontWeight: 700, fontSize: "8.5pt" }}>{k}</span>
                         <span style={{ flex: 1, fontWeight: k === "Invoice No.:" ? 700 : 400 }}>{v}</span>

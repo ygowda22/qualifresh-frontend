@@ -3,6 +3,7 @@
 import { invoiceConfig } from "../../../src/config/invoice";
 import { qtyText, rateUnit, subLabel, linePaise, isPerKg, type ProductUnitInfo } from "../../lib/orderItemText";
 import { deliveryText } from "../deliveryFilter";
+import { orderedDayDate } from "../orderedDay";
 
 export type InvoiceConfig = typeof invoiceConfig;
 export interface InvoiceProduct extends ProductUnitInfo { _id: string }
@@ -31,6 +32,7 @@ export interface InvoiceModel {
   cfg: InvoiceConfig;
   orderNumber: string;
   dateText: string;          // DD-MM-YYYY (Asia/Kolkata)
+  orderDateText: string;     // "Monday, 30-11-2026" — the header's Order Date (India time)
   delivery: string;
   customer: { name: string; phone: string; address: string };
   rows: InvoiceRow[];
@@ -209,6 +211,7 @@ export function buildInvoice(order: InvoiceOrder, cfg: InvoiceConfig = invoiceCo
     cfg,
     orderNumber: order.orderNumber,
     dateText: dt ? `${dt.d}-${String(dt.m).padStart(2, "0")}-${dt.y}` : "",
+    orderDateText: orderedDayDate(order.createdAt),
     // "Saturday, 29-11-2026" (+ " (window)"); old orders: the day only, in English ("Mercredi" → "Wednesday")
     delivery: [deliveryText(order), order.deliveryWindow?.trim() ? `(${order.deliveryWindow.trim()})` : ""].filter(Boolean).join(" "),
     customer: { name, phone, address },

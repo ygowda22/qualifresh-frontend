@@ -5,7 +5,8 @@ import OrderEditPanel, { type EditableOrder } from "./OrderEditPanel";
 import AdminActionButton from "./AdminActionButton";
 import { listText, isWeighed, type ProductUnitInfo } from "../lib/orderItemText";
 import { englishSlotLabel, loadDeliveryConfig, FALLBACK_DELIVERY_CONFIG, type DeliveryConfig } from "../lib/deliverySlots";
-import { orderedText, orderedParts, deliveryText, deliveryParts, deliveryFilterOptions, matchesDelivery } from "./deliveryFilter";
+import { orderedParts, deliveryParts, deliveryFilterOptions, matchesDelivery } from "./deliveryFilter";
+import { orderedDay } from "./orderedDay";
 // Invoice preview + PDF/QR libraries load only when a PDF button is clicked
 const InvoicePreview = lazy(() => import("./invoice/InvoicePreview"));
 import { siteConfig } from "../../src/config/site";
@@ -1303,6 +1304,7 @@ export default function AdminPage() {
                       <td style={{ padding: "12px 14px" }}>
                         <div style={{ fontWeight: 700, color: "#2d8a4e", overflowWrap: "anywhere" }}>{o.orderNumber}</div>
                         {o.createdAt && <div className="qf-meta-lbl">Ordered</div>}
+                        {o.createdAt && <div className="qf-meta-val notranslate" translate="no">{orderedDay(o.createdAt)}</div>}
                         {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).date}</div>}
                         {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).time}</div>}
                       </td>
@@ -1359,14 +1361,20 @@ export default function AdminPage() {
                   <li key={o._id} className="admin-card">
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "10px" }}>
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, color: "#2d8a4e", fontSize: "14px", overflowWrap: "anywhere" }}>{o.orderNumber}</div>
+                        <div style={{ fontWeight: 700, color: "#2d8a4e", fontSize: "14px", lineHeight: "18px", overflowWrap: "anywhere" }}>{o.orderNumber}</div>
                         {o.createdAt && <div className="qf-meta-lbl">Ordered</div>}
-                        {o.createdAt && <div className="qf-meta-val">{orderedText(o.createdAt)}</div>}
+                        {/* stacked like the desktop table: day / date / time */}
+                        {o.createdAt && <div className="qf-meta-val notranslate" translate="no">{orderedDay(o.createdAt)}</div>}
+                        {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).date}</div>}
+                        {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).time}</div>}
                       </div>
                       <div style={{ textAlign: "right", flexShrink: 0 }}>
-                        <div style={{ fontWeight: 800, color: "#111827", fontSize: "16px", whiteSpace: "nowrap" }}>₹{o.total}</div>
-                        {deliveryText(o) && <div className="qf-meta-lbl"><span aria-hidden="true">🚚 </span>Delivery</div>}
-                        {deliveryText(o) && <div className="qf-meta-val notranslate" translate="no">{deliveryText(o)}</div>}
+                        {/* same line height as the order number, so the Ordered and Delivery blocks line up */}
+                        <div style={{ fontWeight: 800, color: "#111827", fontSize: "16px", lineHeight: "18px", whiteSpace: "nowrap" }}>₹{o.total}</div>
+                        {/* stacked like the desktop table: day / date (old orders: day only) */}
+                        {deliveryParts(o).day && <div className="qf-meta-lbl"><span aria-hidden="true">🚚 </span>Delivery</div>}
+                        {deliveryParts(o).day && <div className="qf-meta-val notranslate" translate="no">{deliveryParts(o).day}</div>}
+                        {deliveryParts(o).date && <div className="qf-meta-val notranslate" translate="no">{deliveryParts(o).date}</div>}
                       </div>
                     </div>
 

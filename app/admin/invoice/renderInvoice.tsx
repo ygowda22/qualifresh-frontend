@@ -123,7 +123,7 @@ function InvoiceDocument({ m, logo, qrLogo, qr }: { m: InvoiceModel; logo: strin
                   {m.customer.address ? <Text style={{ fontSize: 8, marginTop: mm(0.4), fontFamily: fam(m.customer.address), maxLines: 3, textOverflow: "ellipsis" }}>{m.customer.address}</Text> : null}
                 </View>
                 <View style={{ width: mm(62) }}>
-                  {[["Invoice No.:", m.orderNumber], ["Order Date:", m.dateText], ["Delivery Date:", m.delivery]].map(([k, v]) => (
+                  {[["Invoice No.:", m.orderNumber], ["Order Date:", m.orderDateText], ["Delivery Date:", m.delivery]].map(([k, v]) => (
                     <View key={k} style={{ flexDirection: "row", marginBottom: mm(0.8) }}>
                       <Text style={{ width: mm(24), color: LINE, fontWeight: 700, fontSize: 8.5 }}>{k}</Text>
                       <Text style={{ flex: 1, fontSize: 9, fontWeight: k === "Invoice No.:" ? 700 : 400 }}>{v}</Text>

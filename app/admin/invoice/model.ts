@@ -2,7 +2,7 @@
 // show exactly the same content and page breaks. No PDF/QR library here (kept small).
 import { invoiceConfig } from "../../../src/config/invoice";
 import { qtyText, rateUnit, subLabel, linePaise, isPerKg, type ProductUnitInfo } from "../../lib/orderItemText";
-import { englishSlotLabel } from "../../lib/deliverySlots";
+import { deliveryText } from "../deliveryFilter";
 
 export type InvoiceConfig = typeof invoiceConfig;
 export interface InvoiceProduct extends ProductUnitInfo { _id: string }
@@ -11,6 +11,8 @@ export interface InvoiceOrder {
   orderNumber: string;
   createdAt?: string;
   deliverySlot?: string;
+  deliveryDate?: string;   // "YYYY-MM-DD" (orders from the delivery-dates release on)
+  deliveryWindow?: string;
   deliveryAddress?: string;
   city?: string;
   guestName?: string;
@@ -114,6 +116,16 @@ export function upiLink(cfg: InvoiceConfig, amount: number, orderNumber: string)
 export interface QrMatrix { size: number; dark: boolean[] }
 export const QR_MM = 32;   // printed size of the code itself (without quiet zone) — at least 30 mm
 export const QR_QUIET = 4; // modules of white space around the code
+/** Logo in the centre of the QR (the QR is level H, so the covered modules are recovered): a white rounded
+ *  box shaped like the logo, `fraction` of the code's width (hard maximum 0.25), with a 1-module white border
+ *  around the logo. `src` = the site logo with its white margin trimmed (384×300). Same in PDF and on screen. */
+export const QR_LOGO = { fraction: 0.22, src: "/logo-qr.webp", aspect: 384 / 300, radiusMm: 1 };
+/** Box + logo position in mm, relative to the QR's outer square (code + quiet zone) of side `outer`. */
+export function qrLogoBox(m: QrMatrix) {
+  const n = m.size + 2 * QR_QUIET, outer = (QR_MM * n) / m.size, pad = QR_MM / m.size; // 1 module
+  const w = QR_MM * Math.min(QR_LOGO.fraction, 0.25), logoW = w - 2 * pad, logoH = logoW / QR_LOGO.aspect, h = logoH + 2 * pad;
+  return { left: (outer - w) / 2, top: (outer - h) / 2, w, h, pad, logoW, logoH };
+}
 
 export const HANGUL = /[ᄀ-ᇿ㄰-㆏가-힣]/;
 
@@ -197,7 +209,8 @@ export function buildInvoice(order: InvoiceOrder, cfg: InvoiceConfig = invoiceCo
     cfg,
     orderNumber: order.orderNumber,
     dateText: dt ? `${dt.d}-${String(dt.m).padStart(2, "0")}-${dt.y}` : "",
-    delivery: englishSlotLabel(order.deliverySlot), // stored day in English ("Mercredi" → "Wednesday")
+    // "Saturday, 29-11-2026" (+ " (window)"); old orders: the day only, in English ("Mercredi" → "Wednesday")
+    delivery: [deliveryText(order), order.deliveryWindow?.trim() ? `(${order.deliveryWindow.trim()})` : ""].filter(Boolean).join(" "),
     customer: { name, phone, address },
     rows,
     subTotal: inr(Number(order.subtotal) || 0),

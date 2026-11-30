@@ -3,21 +3,29 @@
 // Built from the SAME model and LAYOUT as the PDF (renderInvoice.tsx), sized in mm and scaled
 // to the screen width, so it matches the printed pages.
 import { useEffect, useRef, useState } from "react";
-import { HANGUL, LAYOUT, QR_MM, QR_QUIET, type InvoiceModel, type QrMatrix } from "./model";
+import { HANGUL, LAYOUT, QR_MM, QR_QUIET, QR_LOGO, qrLogoBox, type InvoiceModel, type QrMatrix } from "./model";
 
 const GREEN = "#1f6b3a", LINE = "#6b7280", SOFT = "#e7f3ea";
 const mm = (n: number) => `${n}mm`;
 const kr = (t: string) => (HANGUL.test(t) ? { fontFamily: "QFKorean, QFSans, sans-serif" } : {});
 const clamp = (n: number): React.CSSProperties => ({ display: "-webkit-box", WebkitLineClamp: n, WebkitBoxOrient: "vertical", overflow: "hidden" });
 
-function QrSvg({ m }: { m: QrMatrix }) {
+function QrSvg({ m, logo }: { m: QrMatrix; logo: string }) {
   const n = m.size + 2 * QR_QUIET, outer = (QR_MM * n) / m.size;
   let d = "";
   for (let r = 0; r < m.size; r++) for (let c = 0; c < m.size; c++) if (m.dark[r * m.size + c]) d += `M${c + QR_QUIET} ${r + QR_QUIET}h1v1h-1z`;
+  const b = qrLogoBox(m);
   return (
-    <svg viewBox={`0 0 ${n} ${n}`} style={{ width: mm(outer), height: mm(outer), display: "block" }} shapeRendering="crispEdges" aria-label="UPI QR code">
-      <rect width={n} height={n} fill="#fff" /><path d={d} fill="#000" />
-    </svg>
+    <div style={{ position: "relative", width: mm(outer), height: mm(outer) }}>
+      <svg viewBox={`0 0 ${n} ${n}`} style={{ width: mm(outer), height: mm(outer), display: "block" }} shapeRendering="crispEdges" aria-label="UPI QR code">
+        <rect width={n} height={n} fill="#fff" /><path d={d} fill="#000" />
+      </svg>
+      {/* logo in the centre on a white rounded box — same geometry as the PDF */}
+      <div style={{ position: "absolute", left: mm(b.left), top: mm(b.top), width: mm(b.w), height: mm(b.h), background: "#fff", borderRadius: mm(QR_LOGO.radiusMm), padding: mm(b.pad), boxSizing: "border-box" }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={logo} alt="" style={{ width: mm(b.logoW), height: mm(b.logoH), display: "block" }} />
+      </div>
+    </div>
   );
 }
 
@@ -74,9 +82,9 @@ export default function InvoiceHtml({ m, qr }: { m: InvoiceModel; qr: QrMatrix }
                     {m.customer.address && <div style={{ fontSize: "8pt", marginTop: mm(0.4), ...clamp(3), ...kr(m.customer.address) }}>{m.customer.address}</div>}
                   </div>
                   <div style={{ width: mm(62) }}>
-                    {[["Invoice No.:", m.orderNumber], ["Date:", m.dateText], ["Delivery:", m.delivery]].map(([k, v]) => (
+                    {[["Invoice No.:", m.orderNumber], ["Order Date:", m.dateText], ["Delivery Date:", m.delivery]].map(([k, v]) => (
                       <div key={k} style={{ display: "flex", marginBottom: mm(0.8) }}>
-                        <span style={{ width: mm(22), color: LINE, fontWeight: 700, fontSize: "8.5pt" }}>{k}</span>
+                        <span style={{ width: mm(24), color: LINE, fontWeight: 700, fontSize: "8.5pt" }}>{k}</span>
                         <span style={{ flex: 1, fontWeight: k === "Invoice No.:" ? 700 : 400 }}>{v}</span>
                       </div>
                     ))}
@@ -133,7 +141,7 @@ export default function InvoiceHtml({ m, qr }: { m: InvoiceModel; qr: QrMatrix }
                     ))}
                   </div>
                   <div style={{ width: mm(58), display: "flex", flexDirection: "column", alignItems: "center" }}>
-                    <QrSvg m={qr} />
+                    <QrSvg m={qr} logo={QR_LOGO.src} />
                     <div style={{ fontSize: "7.5pt", textAlign: "center", marginTop: mm(0.5) }}>{m.qrCaption}</div>
                   </div>
                   <div style={{ width: mm(52), display: "flex", flexDirection: "column", alignItems: "center" }}>

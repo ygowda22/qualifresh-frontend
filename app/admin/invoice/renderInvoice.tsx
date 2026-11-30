@@ -3,7 +3,7 @@
 // libraries and fonts never load on the public site or on the first admin page load.
 import { Document, Page, View, Text, Image as PdfImage, Svg, Rect, Font, pdf } from "@react-pdf/renderer";
 import { create as createQr } from "qrcode";
-import { HANGUL, LAYOUT, QR_MM, QR_QUIET, type InvoiceModel, type QrMatrix } from "./model";
+import { HANGUL, LAYOUT, QR_MM, QR_QUIET, QR_LOGO, qrLogoBox, type InvoiceModel, type QrMatrix } from "./model";
 
 /** QR modules for a text, high error correction. */
 export function qrMatrix(text: string): QrMatrix {
@@ -46,7 +46,7 @@ const GREEN = "#1f6b3a", LINE = "#6b7280", SOFT = "#e7f3ea";
 const fam = (t: string) => (HANGUL.test(t) ? "QFKorean" : "QFSans");
 const mm = (n: number) => `${n}mm`;
 
-function Qr({ m }: { m: QrMatrix }) {
+function Qr({ m, logo }: { m: QrMatrix; logo: string | null }) {
   const n = m.size + 2 * QR_QUIET, outer = (QR_MM * n) / m.size;
   const rects: React.ReactElement[] = [];
   for (let r = 0; r < m.size; r++) {
@@ -58,15 +58,23 @@ function Qr({ m }: { m: QrMatrix }) {
       c = e;
     }
   }
+  const b = qrLogoBox(m);
   return (
-    <Svg viewBox={`0 0 ${n} ${n}`} style={{ width: mm(outer), height: mm(outer) }}>
-      <Rect x={0} y={0} width={n} height={n} fill="#fff" />
-      {rects}
-    </Svg>
+    <View style={{ width: mm(outer), height: mm(outer), position: "relative" }}>
+      <Svg viewBox={`0 0 ${n} ${n}`} style={{ width: mm(outer), height: mm(outer) }}>
+        <Rect x={0} y={0} width={n} height={n} fill="#fff" />
+        {rects}
+      </Svg>
+      {logo ? ( // logo in the centre on a white rounded box (no logo → the plain code)
+        <View style={{ position: "absolute", left: mm(b.left), top: mm(b.top), width: mm(b.w), height: mm(b.h), backgroundColor: "#fff", borderRadius: mm(QR_LOGO.radiusMm), padding: mm(b.pad) }}>
+          <PdfImage src={logo} style={{ width: mm(b.logoW), height: mm(b.logoH) }} />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
-function InvoiceDocument({ m, logo, qr }: { m: InvoiceModel; logo: string | null; qr: QrMatrix }) {
+function InvoiceDocument({ m, logo, qrLogo, qr }: { m: InvoiceModel; logo: string | null; qrLogo: string | null; qr: QrMatrix }) {
   const { cfg } = m;
   const L = LAYOUT, cols = L.cols;
   const partW = L.pageW - 2 * L.margin - cols.sr - cols.qty - cols.rate - cols.amount;
@@ -115,9 +123,9 @@ function InvoiceDocument({ m, logo, qr }: { m: InvoiceModel; logo: string | null
                   {m.customer.address ? <Text style={{ fontSize: 8, marginTop: mm(0.4), fontFamily: fam(m.customer.address), maxLines: 3, textOverflow: "ellipsis" }}>{m.customer.address}</Text> : null}
                 </View>
                 <View style={{ width: mm(62) }}>
-                  {[["Invoice No.:", m.orderNumber], ["Date:", m.dateText], ["Delivery:", m.delivery]].map(([k, v]) => (
+                  {[["Invoice No.:", m.orderNumber], ["Order Date:", m.dateText], ["Delivery Date:", m.delivery]].map(([k, v]) => (
                     <View key={k} style={{ flexDirection: "row", marginBottom: mm(0.8) }}>
-                      <Text style={{ width: mm(22), color: LINE, fontWeight: 700, fontSize: 8.5 }}>{k}</Text>
+                      <Text style={{ width: mm(24), color: LINE, fontWeight: 700, fontSize: 8.5 }}>{k}</Text>
                       <Text style={{ flex: 1, fontSize: 9, fontWeight: k === "Invoice No.:" ? 700 : 400 }}>{v}</Text>
                     </View>
                   ))}
@@ -168,7 +176,7 @@ function InvoiceDocument({ m, logo, qr }: { m: InvoiceModel; logo: string | null
                   ))}
                 </View>
                 <View style={{ width: mm(58), alignItems: "center" }}>
-                  <Qr m={qr} />
+                  <Qr m={qr} logo={qrLogo} />
                   <Text style={{ fontSize: 7.5, textAlign: "center", marginTop: mm(0.5) }}>{m.qrCaption}</Text>
                 </View>
                 <View style={{ width: mm(52), alignItems: "center" }}>
@@ -193,7 +201,7 @@ function InvoiceDocument({ m, logo, qr }: { m: InvoiceModel; logo: string | null
 export async function renderInvoicePdf(m: InvoiceModel): Promise<{ blob: Blob; qr: QrMatrix }> {
   registerFonts();
   const qr = qrMatrix(m.upi);
-  const logo = await logoPng(m.cfg.logo);
-  const blob = await pdf(<InvoiceDocument m={m} logo={logo} qr={qr} />).toBlob();
+  const [logo, qrLogo] = await Promise.all([logoPng(m.cfg.logo), logoPng(QR_LOGO.src)]);
+  const blob = await pdf(<InvoiceDocument m={m} logo={logo} qrLogo={qrLogo} qr={qr} />).toBlob();
   return { blob, qr };
 }

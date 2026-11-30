@@ -4,7 +4,8 @@ import Pagination from "./Pagination";
 import OrderEditPanel, { type EditableOrder } from "./OrderEditPanel";
 import AdminActionButton from "./AdminActionButton";
 import { listText, isWeighed, type ProductUnitInfo } from "../lib/orderItemText";
-import { englishSlotLabel } from "../lib/deliverySlots";
+import { englishSlotLabel, loadDeliveryConfig, FALLBACK_DELIVERY_CONFIG, type DeliveryConfig } from "../lib/deliverySlots";
+import { orderedText, orderedParts, deliveryText, deliveryParts, deliveryFilterOptions, matchesDelivery } from "./deliveryFilter";
 // Invoice preview + PDF/QR libraries load only when a PDF button is clicked
 const InvoicePreview = lazy(() => import("./invoice/InvoicePreview"));
 import { siteConfig } from "../../src/config/site";
@@ -35,7 +36,6 @@ async function uploadErrorMessage(r: Response): Promise<string> {
   return d?.message || d?.error || `Upload failed (${r.status})`;
 }
 function fmtDate(d: string) { return new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }); }
-function fmtTime(d: string) { return new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false }); }
 
 // Some historical orders have a delivery slot stored in a non-English locale
 // (captured verbatim from whatever the customer's device sent at checkout).
@@ -249,6 +249,16 @@ export default function AdminPage() {
 
   // Order filter + pagination
   const [orderFilter, setOrderFilter] = useState("all");
+  // Delivery filter: "all" | "date:YYYY-MM-DD" | "day:<key>"; days from the delivery config (built-in default until loaded)
+  const [deliveryFilter, setDeliveryFilter] = useState("all");
+  const [deliveryCfg, setDeliveryCfg]       = useState<DeliveryConfig>(FALLBACK_DELIVERY_CONFIG);
+  const [deliveryNow, setDeliveryNow]       = useState<number | null>(null); // client clock, for "today" in India time
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => { if (!cancelled) setDeliveryNow(Date.now()); });
+    loadDeliveryConfig().then(({ config }) => { if (!cancelled) { setDeliveryCfg(config); setDeliveryNow(Date.now()); } });
+    return () => { cancelled = true; };
+  }, []);
   const [orderSearch, setOrderSearch] = useState("");
   const [orderPage, setOrderPage]     = useState(0);
   const [orderPageSize, setOrderPageSize] = useState(10);
@@ -965,8 +975,9 @@ export default function AdminPage() {
     const matchSearch = !orderSearch || o.orderNumber?.toLowerCase().includes(orderSearch.toLowerCase()) ||
       o.guestName?.toLowerCase().includes(orderSearch.toLowerCase()) ||
       o.user?.name?.toLowerCase().includes(orderSearch.toLowerCase());
-    return matchStatus && matchSearch;
+    return matchStatus && matchSearch && matchesDelivery(o, deliveryFilter, deliveryCfg);
   });
+  const deliveryOpts = deliveryNow === null ? null : deliveryFilterOptions(orders, deliveryCfg, new Date(deliveryNow), deliveryFilter);
   const totalOrderPages  = Math.ceil(filteredOrders.length / orderPageSize);
   const pagedOrders      = filteredOrders.slice(orderPage * orderPageSize, (orderPage + 1) * orderPageSize);
 
@@ -1043,6 +1054,8 @@ export default function AdminPage() {
         .admin-card{background:#fff;border-radius:14px;box-shadow:0 2px 12px rgba(0,0,0,.05);padding:14px;min-width:0}
         .qf-col-order{width:128px}.qf-col-cust{width:18%}.qf-col-total{width:84px}.qf-col-status{width:132px}.qf-col-del{width:80px}
         .qf-del-txt{display:none}
+        .qf-meta-lbl{font-size:10.5px;font-weight:600;color:#9ca3af;margin-top:6px;white-space:nowrap}
+        .qf-meta-val{font-size:12px;color:#6b7280;margin-top:1px;white-space:nowrap}
         .admin-list-table .qf-item-ea{display:none}
         @media(min-width:1280px){
           .qf-col-cust{width:22%}.qf-col-total{width:96px}.qf-col-status{width:150px}.qf-col-del{width:96px}
@@ -1246,6 +1259,20 @@ export default function AdminPage() {
                   <option value="all">All Status</option>
                   {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
+                <select value={deliveryFilter} onChange={e => { setDeliveryFilter(e.target.value); setOrderPage(0); }} onFocus={() => setDeliveryNow(Date.now())}
+                  aria-label="Filter by delivery date" translate="no" className="notranslate"
+                  style={{ padding: "8px 12px", borderRadius: "8px", border: "1.5px solid #e5e7eb", fontSize: "13px" }}>
+                  <option value="all">All deliveries</option>
+                  {deliveryOpts && deliveryOpts.upcoming.length > 0 && (
+                    <optgroup label="Upcoming">{deliveryOpts.upcoming.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}</optgroup>
+                  )}
+                  {deliveryOpts && deliveryOpts.past.length > 0 && (
+                    <optgroup label="Past">{deliveryOpts.past.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}</optgroup>
+                  )}
+                  {deliveryOpts && deliveryOpts.days.length > 0 && (
+                    <optgroup label="By day">{deliveryOpts.days.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}</optgroup>
+                  )}
+                </select>
               </div>
             </div>
 
@@ -1263,7 +1290,7 @@ export default function AdminPage() {
                 <thead>
                   <tr style={{ background: "#f8fafc" }}>
                     {["Order", "Customer", "Items", "Total", "Status", "Actions"].map((h, i) => (
-                      <th key={i} style={{ padding: i === 5 ? "12px 4px" : "12px 14px", textAlign: i === 5 ? "center" : "left", color: "#6b7280", fontWeight: 600, fontSize: "11.5px", textTransform: "uppercase", letterSpacing: "0.5px" }}>{h}</th>
+                      <th key={i} style={{ padding: i === 5 ? "12px 4px" : i === 3 ? "12px 5px" : "12px 14px", textAlign: i === 5 ? "center" : "left", color: "#6b7280", fontWeight: 600, fontSize: "11.5px", textTransform: "uppercase", letterSpacing: "0.5px" }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -1275,8 +1302,9 @@ export default function AdminPage() {
                     <tr key={o._id} style={{ borderTop: "1px solid #f1f5f9", verticalAlign: "top" }}>
                       <td style={{ padding: "12px 14px" }}>
                         <div style={{ fontWeight: 700, color: "#2d8a4e", overflowWrap: "anywhere" }}>{o.orderNumber}</div>
-                        <div style={{ color: "#6b7280", fontSize: "12px", marginTop: "4px" }}>{fmtDate(o.createdAt)}</div>
-                        {o.createdAt && <div style={{ fontSize: "10.5px", color: "#9ca3af", marginTop: "2px" }}>{fmtTime(o.createdAt)}</div>}
+                        {o.createdAt && <div className="qf-meta-lbl">Ordered</div>}
+                        {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).date}</div>}
+                        {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).time}</div>}
                       </td>
                       <td style={{ padding: "12px 14px", overflowWrap: "anywhere" }}>
                         <div className="customer-info">
@@ -1293,9 +1321,11 @@ export default function AdminPage() {
                       <td style={{ padding: "12px 14px" }}>
                         <OrderItems items={o.items} products={productUnits} />
                       </td>
-                      <td style={{ padding: "12px 14px" }}>
+                      <td style={{ padding: "12px 5px" }}>{/* narrow column: side padding 5px so the two delivery lines fit at 12px */}
                         <div style={{ fontWeight: 700, color: "#111827" }}>₹{o.total}</div>
-                        <div style={{ color: "#6b7280", fontSize: "12px", marginTop: "4px" }}>{slotLabel(o.deliverySlot)}</div>
+                        {deliveryParts(o).day && <div className="qf-meta-lbl"><span aria-hidden="true">🚚 </span>Delivery</div>}
+                        {deliveryParts(o).day && <div className="qf-meta-val notranslate" translate="no">{deliveryParts(o).day}</div>}
+                        {deliveryParts(o).date && <div className="qf-meta-val notranslate" translate="no">{deliveryParts(o).date}</div>}
                       </td>
                       <td style={{ padding: "12px 14px" }}>
                         <span style={{ display: "inline-block", background: STATUS_COLORS[o.status] + "20", color: STATUS_COLORS[o.status], fontSize: "11px", padding: "3px 9px", borderRadius: "6px", fontWeight: 700, marginBottom: "8px" }}>{STATUS_LABELS[o.status]}</span>
@@ -1330,9 +1360,14 @@ export default function AdminPage() {
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "10px" }}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 700, color: "#2d8a4e", fontSize: "14px", overflowWrap: "anywhere" }}>{o.orderNumber}</div>
-                        <div style={{ fontSize: "11.5px", color: "#9ca3af", marginTop: "2px" }}>{fmtDate(o.createdAt)}{o.createdAt ? ` · ${fmtTime(o.createdAt)}` : ""}</div>
+                        {o.createdAt && <div className="qf-meta-lbl">Ordered</div>}
+                        {o.createdAt && <div className="qf-meta-val">{orderedText(o.createdAt)}</div>}
                       </div>
-                      <div style={{ fontWeight: 800, color: "#111827", fontSize: "16px", whiteSpace: "nowrap" }}>₹{o.total}</div>
+                      <div style={{ textAlign: "right", flexShrink: 0 }}>
+                        <div style={{ fontWeight: 800, color: "#111827", fontSize: "16px", whiteSpace: "nowrap" }}>₹{o.total}</div>
+                        {deliveryText(o) && <div className="qf-meta-lbl"><span aria-hidden="true">🚚 </span>Delivery</div>}
+                        {deliveryText(o) && <div className="qf-meta-val notranslate" translate="no">{deliveryText(o)}</div>}
+                      </div>
                     </div>
 
                     <div style={{ marginTop: "10px", fontSize: "12.5px", overflowWrap: "anywhere" }}>
@@ -1355,7 +1390,6 @@ export default function AdminPage() {
                     )}
 
                     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", marginTop: "10px", fontSize: "12px", color: "#6b7280" }}>
-                      <span>Delivery: <strong style={{ color: "#374151" }}>{slotLabel(o.deliverySlot) || "—"}</strong></span>
                       <span style={{ background: STATUS_COLORS[o.status] + "20", color: STATUS_COLORS[o.status], fontSize: "11px", padding: "3px 9px", borderRadius: "6px", fontWeight: 700 }}>{STATUS_LABELS[o.status]}</span>
                     </div>
 

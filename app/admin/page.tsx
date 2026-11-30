@@ -4,6 +4,7 @@ import Pagination from "./Pagination";
 import OrderEditPanel, { type EditableOrder } from "./OrderEditPanel";
 import AdminActionButton from "./AdminActionButton";
 import { listText, isWeighed, type ProductUnitInfo } from "../lib/orderItemText";
+import { englishSlotLabel } from "../lib/deliverySlots";
 // Invoice preview + PDF/QR libraries load only when a PDF button is clicked
 const InvoicePreview = lazy(() => import("./invoice/InvoicePreview"));
 import { siteConfig } from "../../src/config/site";
@@ -40,11 +41,8 @@ function fmtTime(d: string) { return new Date(d).toLocaleTimeString("en-IN", { h
 // (captured verbatim from whatever the customer's device sent at checkout).
 // This is an app-generated label — not customer-entered free text — so it's
 // safe to normalize for display without touching the stored value or any
-// real customer data (names, addresses, notes).
-const NON_ENGLISH_SLOT_LABELS: Record<string, string> = {
-  "수요일": "Wednesday", "토요일": "Saturday",
-};
-function slotLabel(slot: string) { return NON_ENGLISH_SLOT_LABELS[slot?.trim()] ?? slot; }
+// real customer data (names, addresses, notes). Known translations → shared map.
+function slotLabel(slot: string) { return englishSlotLabel(slot); }
 
 const STATUS_COLORS: Record<string, string> = {
   pending: "#f59e0b", confirmed: "#3b82f6", out_for_delivery: "#8b5cf6",

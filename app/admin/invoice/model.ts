@@ -2,6 +2,7 @@
 // show exactly the same content and page breaks. No PDF/QR library here (kept small).
 import { invoiceConfig } from "../../../src/config/invoice";
 import { qtyText, rateUnit, subLabel, linePaise, isPerKg, type ProductUnitInfo } from "../../lib/orderItemText";
+import { englishSlotLabel } from "../../lib/deliverySlots";
 
 export type InvoiceConfig = typeof invoiceConfig;
 export interface InvoiceProduct extends ProductUnitInfo { _id: string }
@@ -196,7 +197,7 @@ export function buildInvoice(order: InvoiceOrder, cfg: InvoiceConfig = invoiceCo
     cfg,
     orderNumber: order.orderNumber,
     dateText: dt ? `${dt.d}-${String(dt.m).padStart(2, "0")}-${dt.y}` : "",
-    delivery: (order.deliverySlot || "").trim(),
+    delivery: englishSlotLabel(order.deliverySlot), // stored day in English ("Mercredi" → "Wednesday")
     customer: { name, phone, address },
     rows,
     subTotal: inr(Number(order.subtotal) || 0),

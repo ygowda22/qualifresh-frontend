@@ -6,6 +6,7 @@ import { siteConfig } from "../../src/config/site";
 import { fetchAndMergeCart, saveAndClearCart, saveCartToBackend } from "../lib/cartSync";
 import { useCart } from "../context/CartContext";
 import { cldImg } from "../lib/img";
+import { useDeliverySlots, slotValue, slotOptionText, slotPayload, slotValueText, isSlotError } from "../lib/deliverySlots";
 
 interface Props { activePage?: "about-us" | "our-farms" | "products" | "contact"; }
 interface Product { _id: string; name: string; price: number; slug: string; imageUrl?: string; category: string; quantityLabel?: string; stock?: number; }
@@ -52,7 +53,7 @@ export default function SiteNav({ activePage }: Props) {
   const [ckPhone, setCkPhone] = useState("");
   const [ckAddress, setCkAddress] = useState("");
   const [ckCity, setCkCity] = useState("Pune");
-  const [ckSlot, setCkSlot] = useState("Wednesday");
+  const [ckSlot, setCkSlot] = useState(""); // "wednesday|2026-12-02" — fixed key + date, never the visible text
   const [ckNotes, setCkNotes] = useState("");
   const [ckLoading, setCkLoading] = useState(false);
   const [ckOrderNum, setCkOrderNum] = useState("");
@@ -64,7 +65,7 @@ export default function SiteNav({ activePage }: Props) {
   const [waPhone, setWaPhone] = useState("");
   const [waAddress, setWaAddress] = useState("");
   const [waCity, setWaCity] = useState("Pune");
-  const [waSlot, setWaSlot] = useState("");
+  const [waSlot, setWaSlot] = useState(""); // "" until the customer picks one (key + date)
   const [waLoading, setWaLoading] = useState(false);
   const [waError, setWaError] = useState("");
 
@@ -268,6 +269,13 @@ export default function SiteNav({ activePage }: Props) {
   const ckCanSubmit = ckName.trim() !== "" && ckPhone.trim() !== "" && ckPhoneValid && ckAddress.trim() !== "";
 
   function closeCart() { setShowCart(false); setCartStep(1); setCkError(""); }
+
+  // Delivery dates: recomputed from today (India time) each time a form opens
+  const ckDelivery = useDeliverySlots(showCart && (cartStep === 2 || cartStep === 3));
+  const waDelivery = useDeliverySlots(waPopupOpen);
+  // cart-drawer checkout pre-selects the earliest date; the WhatsApp popup keeps "Select delivery slot"
+  useEffect(() => { const s = ckDelivery.slots; if (s.length && !s.some(x => slotValue(x) === ckSlot)) setCkSlot(slotValue(s[0])); }, [ckDelivery.slots]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (waSlot && !waDelivery.slots.some(x => slotValue(x) === waSlot)) setWaSlot(""); }, [waDelivery.slots]); // eslint-disable-line react-hooks/exhaustive-deps
   function openCheckout() {
     refreshProducts();
     if (user) {
@@ -350,10 +358,11 @@ export default function SiteNav({ activePage }: Props) {
 
       const r = await fetch("/backend/api/orders", {
         method: "POST", headers: { "Content-Type": "application/json", ...(user?.token ? { Authorization: `Bearer ${user.token}` } : {}) },
-        body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, deliveryAddress: identityAddress, city: identityCity, deliverySlot: ckSlot, notes: ckNotes, guestName: identityName, guestEmail: identityEmail, guestPhone: identityPhone, userId }),
+        body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, deliveryAddress: identityAddress, city: identityCity, ...slotPayload(ckSlot, ckDelivery.slots), notes: ckNotes, guestName: identityName, guestEmail: identityEmail, guestPhone: identityPhone, userId }),
       });
       const d = await r.json();
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setCkError(PRICES_CHANGED_MSG); return; }
+      if (isSlotError(d.code)) { ckDelivery.recompute(); setCkError(d.message); setCartStep(2); return; } // date passed: dates refresh
       if (!r.ok) { setCkError(d.message || "Order failed. Please try again."); return; }
       fetch(`/backend/api/orders/${d._id}/notify`, { method: "POST", headers: { "Content-Type": "application/json" } }).catch(() => { });
       setCkOrderNum(d.orderNumber);
@@ -374,10 +383,11 @@ export default function SiteNav({ activePage }: Props) {
       const items = cartItems.map(p => ({ productId: p._id, name: p.name, slug: p.slug, quantity: cart[p._id], price: p.price }));
       const r = await fetch("/backend/api/whatsapp-order", {
         method: "POST", headers: { "Content-Type": "application/json", ...(user?.token ? { Authorization: `Bearer ${user.token}` } : {}) },
-        body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, address: vals.address, city: vals.city, deliverySlot: vals.deliverySlot, name: vals.name, email: vals.email, phone: vals.phone, userId: vals.userId }),
+        body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, address: vals.address, city: vals.city, ...slotPayload(vals.deliverySlot, waDelivery.slots), name: vals.name, email: vals.email, phone: vals.phone, userId: vals.userId }),
       });
       const d = await r.json();
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setWaError(PRICES_CHANGED_MSG); return; }
+      if (isSlotError(d.code)) { waDelivery.recompute(); setWaSlot(""); setWaError(d.message); return; } // pick again
       if (!r.ok) { setWaError(d.message || "Order failed. Please try again."); return; }
       window.open(d.whatsappMessageUrl, "_blank");
       setCart({});
@@ -906,9 +916,8 @@ export default function SiteNav({ activePage }: Props) {
                       </div>
                       <div>
                         <label style={lStyle}>Delivery Slot <span style={{ color: "#ef4444" }}>*</span></label>
-                        <select value={ckSlot} onChange={e => setCkSlot(e.target.value)} style={{ ...fStyle, cursor: "pointer", background: "#fff" }}>
-                          <option>Wednesday</option>
-                          <option>Saturday</option>
+                        <select value={ckSlot} onChange={e => setCkSlot(e.target.value)} onFocus={ckDelivery.refreshDates} translate="no" className="notranslate" style={{ ...fStyle, cursor: "pointer", background: "#fff" }}>
+                          {ckDelivery.slots.map(s => <option key={slotValue(s)} value={slotValue(s)} translate="no" className="notranslate">{slotOptionText(s)}</option>)}
                         </select>
                       </div>
                       <div>
@@ -987,7 +996,7 @@ export default function SiteNav({ activePage }: Props) {
                 <p style={{ fontSize: "13.5px", color: "#6b7280", marginBottom: "6px" }}>Thank you, <strong>{ckName}</strong>! Your order is confirmed.</p>
                 {ckEmail && <p style={{ fontSize: "12.5px", color: "#6b7280", marginBottom: "14px" }}>Confirmation sent to <strong>{ckEmail}</strong>.</p>}
                 <div style={{ background: "#f9fafb", borderRadius: "10px", padding: "12px 16px", margin: "14px 0", textAlign: "left", fontSize: "12.5px", color: "#374151" }}>
-                  <div>📅 Delivery: <strong>{ckSlot}</strong></div>
+                  <div>📅 Delivery: <strong>{slotValueText(ckSlot, ckDelivery.slots)}</strong></div>
                   <div style={{ marginTop: "4px" }}>📍 {ckAddress}{ckCity ? `, ${ckCity}` : ""}</div>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -995,7 +1004,7 @@ export default function SiteNav({ activePage }: Props) {
                     style={{ padding: "12px", background: "#2d8a4e", color: "#fff", border: "none", borderRadius: "9px", fontWeight: 700, fontSize: "14px", cursor: "pointer", fontFamily: "inherit" }}>
                     Continue Shopping
                   </button>
-                  <a href={`https://wa.me/${siteConfig.whatsapp}?text=${encodeURIComponent(`Hi QualiFresh! Order ${ckOrderNum} confirmed.\nName: ${ckName} | Phone: ${ckPhone}\nDelivery: ${ckSlot}\nAddress: ${ckAddress}${ckCity ? ", " + ckCity : ""}`)}`}
+                  <a href={`https://wa.me/${siteConfig.whatsapp}?text=${encodeURIComponent(`Hi QualiFresh! Order ${ckOrderNum} confirmed.\nName: ${ckName} | Phone: ${ckPhone}\nDelivery: ${slotValueText(ckSlot, ckDelivery.slots, true)}\nAddress: ${ckAddress}${ckCity ? ", " + ckCity : ""}`)}`}
                     target="_blank" rel="noreferrer"
                     style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "7px", background: "#25d366", color: "#fff", padding: "11px", borderRadius: "9px", textDecoration: "none", fontWeight: 700, fontSize: "13.5px" }}>
                     <WhatsAppIcon size={16} /> Share on WhatsApp
@@ -1135,10 +1144,9 @@ export default function SiteNav({ activePage }: Props) {
               </div>
               <div>
                 <label style={{ fontSize: "12px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>Delivery Slot <span style={{ color: "#ef4444" }}>*</span></label>
-                <select value={waSlot} onChange={e => setWaSlot(e.target.value)} style={{ ...inputStyle, cursor: "pointer", background: "#fff" }}>
+                <select value={waSlot} onChange={e => setWaSlot(e.target.value)} onFocus={waDelivery.refreshDates} translate="no" className="notranslate" style={{ ...inputStyle, cursor: "pointer", background: "#fff" }}>
                   <option value="">Select delivery slot</option>
-                  <option>Wednesday</option>
-                  <option>Saturday</option>
+                  {waDelivery.slots.map(s => <option key={slotValue(s)} value={slotValue(s)} translate="no" className="notranslate">{slotOptionText(s)}</option>)}
                 </select>
                 {!waSlot && <p style={{ color: "#ef4444", fontSize: "11px", margin: "3px 0 0" }}>Please select delivery slot.</p>}
               </div>

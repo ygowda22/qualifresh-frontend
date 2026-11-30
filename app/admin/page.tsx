@@ -1306,7 +1306,7 @@ export default function AdminPage() {
                         {o.createdAt && <div className="qf-meta-lbl">Ordered</div>}
                         {o.createdAt && <div className="qf-meta-val notranslate" translate="no">{orderedDay(o.createdAt)}</div>}
                         {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).date}</div>}
-                        {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).time}</div>}
+                        {o.createdAt && <div className="qf-meta-val notranslate" translate="no">{orderedParts(o.createdAt).time}</div>}
                       </td>
                       <td style={{ padding: "12px 14px", overflowWrap: "anywhere" }}>
                         <div className="customer-info">
@@ -1366,7 +1366,7 @@ export default function AdminPage() {
                         {/* stacked like the desktop table: day / date / time */}
                         {o.createdAt && <div className="qf-meta-val notranslate" translate="no">{orderedDay(o.createdAt)}</div>}
                         {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).date}</div>}
-                        {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).time}</div>}
+                        {o.createdAt && <div className="qf-meta-val notranslate" translate="no">{orderedParts(o.createdAt).time}</div>}
                       </div>
                       <div style={{ textAlign: "right", flexShrink: 0 }}>
                         {/* same line height as the order number, so the Ordered and Delivery blocks line up */}

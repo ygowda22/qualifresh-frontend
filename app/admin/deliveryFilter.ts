@@ -33,10 +33,12 @@ export function deliveryParts(o: DeliveryOrderLike): { day: string; date: string
   if (!isIsoDate(o.deliveryDate)) return { day, date: "" };
   return { day: day || DAYS[toUtc(o.deliveryDate).getUTCDay()], date: dmy(o.deliveryDate) };
 }
-/** { date: "29-11-2026", time: "10:54" } (India time) for the two-line table cell. */
+/** { date: "29-11-2026", time: "10:54 AM" } (India time, 12-hour, AM/PM in English) for the admin list. */
 export function orderedParts(createdAt?: string): { date: string; time: string } {
-  const [date = "", time = ""] = orderedText(createdAt).split(" ");
-  return { date, time };
+  const [date = "", hhmm = ""] = orderedText(createdAt).split(" ");
+  const [h, m] = hhmm.split(":").map(Number);
+  if (!hhmm || isNaN(h) || isNaN(m)) return { date, time: "" };
+  return { date, time: `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}` };
 }
 
 // ── filter ───────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import { siteConfig } from "../../src/config/site";
+import { useDeliverySlots, slotValue, slotOptionText, slotPayload, slotValueText, isSlotError } from "../lib/deliverySlots";
 
 const { delivery: DEL } = siteConfig;
 const PRICES_CHANGED_MSG = "Some prices have changed. Please review your cart.";
@@ -34,7 +35,10 @@ export default function CheckoutPage() {
   const [phone, setPhone]     = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity]       = useState("Pune");
-  const [slot, setSlot]       = useState("Wednesday");
+  const [slot, setSlot]       = useState("");   // "wednesday|2026-12-02" — fixed key + date, never the visible text
+  const { slots, refreshDates, recompute } = useDeliverySlots(true);
+  // pre-select the earliest upcoming date (and again whenever the dates are recomputed)
+  useEffect(() => { if (slots.length && !slots.some(s => slotValue(s) === slot)) setSlot(slotValue(slots[0])); }, [slots]); // eslint-disable-line react-hooks/exhaustive-deps
   const [notes, setNotes]     = useState("");
 
   // Status
@@ -90,10 +94,11 @@ export default function CheckoutPage() {
       const items = cartItems.map(p => ({ productId: p._id, name: p.name, slug: p.slug, quantity: cart[p._id], price: p.price }));
       const r = await fetch("/backend/api/orders", {
         method: "POST", headers: { "Content-Type": "application/json", ...authHeader() },
-        body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, deliveryAddress: address, city, deliverySlot: slot, notes, guestName: name, guestEmail: email, guestPhone: phone }),
+        body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, deliveryAddress: address, city, ...slotPayload(slot, slots), notes, guestName: name, guestEmail: email, guestPhone: phone }),
       });
       const d = await r.json();
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setApiError(PRICES_CHANGED_MSG); return; }
+      if (isSlotError(d.code)) { recompute(); setApiError(d.message); return; }   // e.g. the date passed overnight: dates refresh
       if (!r.ok) { setApiError(d.message || "Order failed. Please try again."); return; }
       fetch(`/backend/api/orders/${d._id}/notify`, { method: "POST", headers: { "Content-Type": "application/json" } }).catch(() => {});
       setOrderNum(d.orderNumber);
@@ -115,10 +120,11 @@ export default function CheckoutPage() {
       // Logs the order in the DB and gets back the WhatsApp URL — only redirect after this responds.
       const r = await fetch("/backend/api/whatsapp-order", {
         method: "POST", headers: { "Content-Type": "application/json", ...authHeader() },
-        body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, address, city, deliverySlot: slot, notes, name, email, phone }),
+        body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, address, city, ...slotPayload(slot, slots), notes, name, email, phone }),
       });
       const d = await r.json();
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setApiError(PRICES_CHANGED_MSG); return; }
+      if (isSlotError(d.code)) { recompute(); setApiError(d.message); return; }
       if (!r.ok) { setApiError(d.message || "Order failed. Please try again."); return; }
       window.open(d.whatsappMessageUrl, "_blank");
       const empty = "{}";
@@ -144,6 +150,8 @@ export default function CheckoutPage() {
         .ck-card{background:#fff;border-radius:16px;padding:1.8rem;box-shadow:0 2px 16px rgba(0,0,0,.07);border:1px solid #f1f5f9;}
         .ck-field-label{display:block;font-size:12px;font-weight:700;color:#374151;margin-bottom:5px;}
         .ck-err{color:#ef4444;font-size:12px;margin-top:4px;}
+        /* phones/tablets: 16px fields so iOS doesn't zoom in on tap (desktop unchanged) */
+        @media (pointer:coarse){.qf-touch16 input,.qf-touch16 select,.qf-touch16 textarea{font-size:16px!important}}
         .btn-g{background:#2d8a4e;color:#fff;border:none;border-radius:9px;cursor:pointer;font-weight:700;transition:background .2s;}
         .btn-g:hover{background:#1f6b3a;}
         nextjs-portal{display:none!important}
@@ -174,12 +182,12 @@ export default function CheckoutPage() {
             <p style={{ fontSize: "14px", color: "#6b7280", marginBottom: "6px" }}>Thank you, <strong>{name}</strong>! Your order is confirmed.</p>
             {email && <p style={{ fontSize: "13px", color: "#6b7280", marginBottom: "14px" }}>Confirmation will be sent to <strong>{email}</strong>.</p>}
             <div style={{ background: "#f9fafb", borderRadius: "10px", padding: "12px 16px", margin: "14px 0", textAlign: "left", fontSize: "13px", color: "#374151" }}>
-              <div>📅 Delivery Slot: <strong>{slot}</strong></div>
+              <div>📅 Delivery Slot: <strong>{slotValueText(slot, slots)}</strong></div>
               <div style={{ marginTop: "4px" }}>📍 {address}{city ? `, ${city}` : ""}</div>
             </div>
             <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
               <a href="/products" style={{ padding: "12px 24px", background: "#2d8a4e", color: "#fff", borderRadius: "9px", textDecoration: "none", fontWeight: 700, fontSize: "14px" }}>Continue Shopping</a>
-              <a href={`https://wa.me/${siteConfig.whatsapp}?text=${encodeURIComponent(`Hi QualiFresh! Order ${orderNum} confirmed.\nName: ${name} | Phone: ${phone}\nDelivery: ${slot}\nAddress: ${address}${city ? ", " + city : ""}`)}`}
+              <a href={`https://wa.me/${siteConfig.whatsapp}?text=${encodeURIComponent(`Hi QualiFresh! Order ${orderNum} confirmed.\nName: ${name} | Phone: ${phone}\nDelivery: ${slotValueText(slot, slots, true)}\nAddress: ${address}${city ? ", " + city : ""}`)}`}
                 target="_blank" rel="noreferrer"
                 style={{ display: "inline-flex", alignItems: "center", gap: "7px", background: "#25d366", color: "#fff", padding: "12px 24px", borderRadius: "9px", textDecoration: "none", fontWeight: 700, fontSize: "14px" }}>
                 <WhatsAppIcon size={16} /> Share on WhatsApp
@@ -191,7 +199,7 @@ export default function CheckoutPage() {
         <div className="ck-grid">
 
           {/* ── LEFT: DELIVERY FORM ── */}
-          <div className="ck-card">
+          <div className="ck-card qf-touch16">
             <h2 style={{ fontSize: "1.1rem", fontWeight: 800, color: "#0f1a0f", margin: "0 0 1.4rem" }}>Delivery Details</h2>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
@@ -237,9 +245,8 @@ export default function CheckoutPage() {
               {/* Delivery slot */}
               <div>
                 <label className="ck-field-label">Delivery Slot <span style={{ color: "#ef4444" }}>*</span></label>
-                <select value={slot} onChange={e => setSlot(e.target.value)} style={{ ...inp, cursor: "pointer" }}>
-                  <option value="Wednesday">Wednesday</option>
-                  <option value="Saturday">Saturday</option>
+                <select value={slot} onChange={e => setSlot(e.target.value)} onFocus={refreshDates} translate="no" className="notranslate" style={{ ...inp, cursor: "pointer" }}>
+                  {slots.map(s => <option key={slotValue(s)} value={slotValue(s)} translate="no" className="notranslate">{slotOptionText(s)}</option>)}
                 </select>
               </div>
 

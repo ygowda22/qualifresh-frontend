@@ -8,7 +8,7 @@ export const invoiceConfig = {
   title:        "INVOICE",
   businessName: "QUALIFRESH QUALITY FIRST",
   tagline:      "All Korean, continental and Indian vegetable supplier and grower",
-  address:      "Near Dhamale Diary, Bebadohal, Tal. Maval, Dist. Pune - 410 506",
+  address:      "Near Dhamale Dairy, Bebadohal, Tal. Maval, Dist. Pune - 410 506",
   email:        "rohit@qualifresh.in",
   phone:        "7276369948",
   gstin:        "27AUZPG0618D1ZL",

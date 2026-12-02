@@ -6,6 +6,7 @@ import { saveAndClearCart } from "../lib/cartSync";
 import { useCart } from "../context/CartContext";
 import { cldImg } from "../lib/img";
 import { qtyText, isWeighed, linePaise, inr2, type ProductUnitInfo } from "../lib/orderItemText";
+import { isOutOfStock, OutOfStockLabel, OUT_OF_STOCK_IMG_STYLE } from "../lib/stock";
 
 interface UserData { name: string; email: string; token: string; phone?: string; createdAt?: string; }
 interface OrderItem { name: string; quantity: number; price: number; productId?: string | null; weightKg?: number | null; }
@@ -710,14 +711,12 @@ export default function UserPage() {
                     <div className="up-wish-grid">
                       {pagedWish.map(p => (
                         <div key={p._id} className="up-wish-card">
-                          <div style={{ height: "120px", overflow: "hidden", background: "#f0fdf4", position: "relative" }}>
+                          <div style={{ height: "120px", overflow: "hidden", background: isOutOfStock(p) ? "#fff" : "#f0fdf4", position: "relative" }}>
                             {p.imageUrl && p.imageUrl.startsWith("http")
-                              ? <img src={cldImg(p.imageUrl, 400)} alt={p.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                              : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "40px" }}>🥬</div>
+                              ? <img src={cldImg(p.imageUrl, 400)} alt={p.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", ...(isOutOfStock(p) ? OUT_OF_STOCK_IMG_STYLE : {}) }} />
+                              : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "40px", ...(isOutOfStock(p) ? OUT_OF_STOCK_IMG_STYLE : {}) }}>🥬</div>
                             }
-                            <div style={{ position: "absolute", bottom: "8px", right: "8px", background: p.stock === 0 ? "rgba(220,38,38,.9)" : "rgba(22,163,74,.9)", color: "#fff", fontSize: "10px", padding: "2px 8px", borderRadius: "8px", fontWeight: 600 }}>
-                              {p.stock === 0 ? "Out of Stock" : "In Stock"}
-                            </div>
+                            {isOutOfStock(p) && <OutOfStockLabel />}
                             <button onClick={() => removeFromWishlist(p._id)} title="Remove from wishlist"
                               style={{ position: "absolute", top: "7px", right: "7px", width: "28px", height: "28px", borderRadius: "50%", background: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px", boxShadow: "0 2px 8px rgba(0,0,0,.18)" }}>
                               ❤️

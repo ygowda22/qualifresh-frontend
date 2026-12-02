@@ -2,17 +2,20 @@
 import { useEffect, useState, useRef, lazy, Suspense } from "react";
 import Pagination from "./Pagination";
 import OrderEditPanel, { type EditableOrder } from "./OrderEditPanel";
+import NewOrderPanel from "./NewOrderPanel";
 import AdminActionButton from "./AdminActionButton";
 import { listText, isWeighed, type ProductUnitInfo } from "../lib/orderItemText";
 import { englishSlotLabel, loadDeliveryConfig, FALLBACK_DELIVERY_CONFIG, type DeliveryConfig } from "../lib/deliverySlots";
 import { orderedParts, deliveryParts, deliveryFilterOptions, matchesDelivery } from "./deliveryFilter";
-import { orderedDay } from "./orderedDay";
+import { orderedDay, orderTime } from "./orderedDay";
 // Invoice preview + PDF/QR libraries load only when a PDF button is clicked
 const InvoicePreview = lazy(() => import("./invoice/InvoicePreview"));
 import { siteConfig } from "../../src/config/site";
 import { cldImg } from "../lib/img";
 
 const API = "/backend";
+// Primary "+ Add …" header button (Products "+ Add Product", Orders "+ New order"): one style for both.
+const ADD_BTN_STYLE: React.CSSProperties = { padding: "10px 20px", background: "#2d8a4e", color: "#fff", border: "none", borderRadius: "10px", fontWeight: 700, fontSize: "13.5px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" };
 
 // ── Default Farm Photos ──────────────────────────────────────────────────────
 interface FarmPhoto { id: string; title: string; description: string; imageUrl: string; }
@@ -269,6 +272,9 @@ export default function AdminPage() {
   // Edit order panel (focus returns to the Edit button that opened it)
   const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null);
   const editReturnRef = useRef<HTMLElement | null>(null);
+  // New order panel (focus returns to the "+ New order" button)
+  const [newOrderOpen, setNewOrderOpen] = useState(false);
+  const newOrderReturnRef = useRef<HTMLElement | null>(null);
   // Invoice preview (focus returns to the PDF button that opened it)
   const [invoiceOrder, setInvoiceOrder] = useState<EditableOrder | null>(null);
   const productUnits = new Map<string, ProductUnitInfo>(products.map(p => [String(p._id), p])); // units for item wording
@@ -458,22 +464,51 @@ export default function AdminPage() {
     showToast(`✓ Order status updated to ${STATUS_LABELS[status] || status}`);
   }
 
-  // ── Edit order items ──────────────────────────────────────────────────────
-  const EDITABLE_STATUSES = ["pending", "confirmed", "out_for_delivery"];
-  function notEditableMsg(status: string) { return `${status === "delivered" ? "Delivered" : "Cancelled"} orders can't be edited`; }
+  // ── Edit order (items: pending / confirmed / out for delivery; delivery date: every status) ──
   function openEditOrder(o: EditableOrder, e: React.MouseEvent<HTMLElement>) {
     editReturnRef.current = e.currentTarget;
-    if (!EDITABLE_STATUSES.includes(o.status)) { showToast(notEditableMsg(o.status), false); return; }
     setEditingOrder(o);
   }
   function closeEditOrder() {
     setEditingOrder(null);
     setTimeout(() => editReturnRef.current?.focus(), 0);
   }
+  // in place: page, filter, search and scroll stay (the item-edit response has no createdBy: keep the row's)
+  const replaceOrder = (updated: EditableOrder) =>
+    setOrders(prev => prev.map(o => (o._id === updated._id ? { ...updated, createdBy: updated.createdBy ?? o.createdBy } : o)));
   function onOrderEdited(updated: EditableOrder) {
-    setOrders(prev => prev.map(o => (o._id === updated._id ? updated : o))); // in place: page, filter, search and scroll stay
+    replaceOrder(updated);
     closeEditOrder();
     showToast(`✓ Order ${updated.orderNumber} updated`);
+  }
+
+  // ── New order (entered by an admin) ───────────────────────────────────────
+  function openNewOrder(e: React.MouseEvent<HTMLElement>) {
+    newOrderReturnRef.current = e.currentTarget;
+    setNewOrderOpen(true);
+  }
+  function closeNewOrder() {
+    setNewOrderOpen(false);
+    setTimeout(() => newOrderReturnRef.current?.focus(), 0);
+  }
+  function onOrderCreated(created: EditableOrder) {
+    setNewOrderOpen(false);
+    setOrders(prev => [created, ...prev.filter(o => o._id !== created._id)]);
+    // show it at the top of the list
+    setOrderSearch(""); setOrderFilter("all"); setDeliveryFilter("all"); setOrderPage(0);
+    ordersTopRef.current?.scrollIntoView?.({ block: "start" });
+    showToast(`✓ ${created.orderNumber} created`);
+  }
+  function editExistingFromNew(id: string) {
+    setNewOrderOpen(false);
+    const o = orders.find(x => x._id === id);
+    if (!o) { showToast("That order isn't in the loaded list — search for it and use Edit", false); return; }
+    // The New order panel just went one step back in the browser history; open Edit only after that
+    // "back" has happened, or the Edit panel would take it as the back button and close at once.
+    let opened = false;
+    const go = () => { if (opened) return; opened = true; window.removeEventListener("popstate", go); editReturnRef.current = newOrderReturnRef.current; setEditingOrder(o); };
+    window.addEventListener("popstate", go);
+    setTimeout(go, 400);
   }
   async function reloadOrderForEdit(id: string) {
     try {
@@ -1071,6 +1106,8 @@ export default function AdminPage() {
         .order-type-badge{display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:600;color:#fff;margin-top:4px}
         .order-type-badge.whatsapp{background-color:#25D366}
         .order-type-badge.email{background-color:#007bff}
+        .order-type-badge.phone{background-color:#7c3aed}
+        .order-added-tag{display:inline-block;margin:4px 0 0 6px;padding:1px 7px;border-radius:6px;font-size:11px;font-weight:600;color:#6b7280;background:#f3f4f6;border:1px solid #e5e7eb;white-space:nowrap}
         .admin-charts-row{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1.5rem}
         .admin-recent-row{display:grid;grid-template-columns:1fr 1.6fr;gap:1rem}
         @media(max-width:768px){
@@ -1274,6 +1311,9 @@ export default function AdminPage() {
                     <optgroup label="By day">{deliveryOpts.days.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}</optgroup>
                   )}
                 </select>
+                <button type="button" className="admin-new-order" onClick={openNewOrder} aria-label="New order" title="Enter an order received by WhatsApp or phone" style={{ ...ADD_BTN_STYLE, alignSelf: "center" }}>
+                  + New order
+                </button>
               </div>
             </div>
 
@@ -1303,10 +1343,10 @@ export default function AdminPage() {
                     <tr key={o._id} style={{ borderTop: "1px solid #f1f5f9", verticalAlign: "top" }}>
                       <td style={{ padding: "12px 14px" }}>
                         <div style={{ fontWeight: 700, color: "#2d8a4e", overflowWrap: "anywhere" }}>{o.orderNumber}</div>
-                        {o.createdAt && <div className="qf-meta-lbl">Ordered</div>}
-                        {o.createdAt && <div className="qf-meta-val notranslate" translate="no">{orderedDay(o.createdAt)}</div>}
-                        {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).date}</div>}
-                        {o.createdAt && <div className="qf-meta-val notranslate" translate="no">{orderedParts(o.createdAt).time}</div>}
+                        {orderTime(o) && <div className="qf-meta-lbl">Ordered</div>}
+                        {orderTime(o) && <div className="qf-meta-val notranslate" translate="no">{orderedDay(orderTime(o))}</div>}
+                        {orderTime(o) && <div className="qf-meta-val">{orderedParts(orderTime(o)).date}</div>}
+                        {orderTime(o) && <div className="qf-meta-val notranslate" translate="no">{orderedParts(orderTime(o)).time}</div>}
                       </td>
                       <td style={{ padding: "12px 14px", overflowWrap: "anywhere" }}>
                         <div className="customer-info">
@@ -1315,9 +1355,10 @@ export default function AdminPage() {
                           {o.deliveryAddress && (
                             <div style={{ fontSize: "11px", color: "#9ca3af" }}>Address: {o.deliveryAddress}{o.city ? `, ${o.city}` : ""}</div>
                           )}
-                          <span className={`order-type-badge ${o.source === "whatsapp" ? "whatsapp" : "email"}`}>
-                            {o.source === "whatsapp" ? "WhatsApp" : "Email"}
+                          <span className={`order-type-badge ${o.source === "whatsapp" ? "whatsapp" : o.source === "phone" ? "phone" : "email"}`}>
+                            {o.source === "whatsapp" ? "WhatsApp" : o.source === "phone" ? "Phone" : "Email"}
                           </span>
+                          {o.createdBy && <span className="order-added-tag">Added by admin</span>}
                         </div>
                       </td>
                       <td style={{ padding: "12px 14px" }}>
@@ -1338,9 +1379,8 @@ export default function AdminPage() {
                       </td>
                       <td style={{ padding: "12px 10px" }}>
                         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px" }}>
-                        {(() => { const editable = EDITABLE_STATUSES.includes(o.status); return (
-                        <AdminActionButton variant="edit" icon="✏️" label="Edit" compact className="admin-order-edit" onClick={e => openEditOrder(o, e)} aria-disabled={!editable}
-                          aria-label={editable ? `Edit order ${o.orderNumber}` : `${notEditableMsg(o.status)} (order ${o.orderNumber})`} title={editable ? "Edit order" : notEditableMsg(o.status)} />); })()}
+                        <AdminActionButton variant="edit" icon="✏️" label="Edit" compact className="admin-order-edit" onClick={e => openEditOrder(o, e)}
+                          aria-label={`Edit order ${o.orderNumber}`} title="Edit order" />
                         <AdminActionButton variant="neutral" icon="📄" label="PDF" compact className="admin-order-pdf" onClick={e => openInvoice(o, e)} aria-label={`Invoice PDF for order ${o.orderNumber}`} title="Invoice PDF" />
                         <AdminActionButton variant="danger" icon="🗑" label="Delete" compact className="admin-order-del" onClick={() => deleteOrder(o._id, o.orderNumber)} aria-label={`Delete order ${o.orderNumber}`} title="Delete order" />
                         </div>
@@ -1362,11 +1402,11 @@ export default function AdminPage() {
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "10px" }}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 700, color: "#2d8a4e", fontSize: "14px", lineHeight: "18px", overflowWrap: "anywhere" }}>{o.orderNumber}</div>
-                        {o.createdAt && <div className="qf-meta-lbl">Ordered</div>}
+                        {orderTime(o) && <div className="qf-meta-lbl">Ordered</div>}
                         {/* stacked like the desktop table: day / date / time */}
-                        {o.createdAt && <div className="qf-meta-val notranslate" translate="no">{orderedDay(o.createdAt)}</div>}
-                        {o.createdAt && <div className="qf-meta-val">{orderedParts(o.createdAt).date}</div>}
-                        {o.createdAt && <div className="qf-meta-val notranslate" translate="no">{orderedParts(o.createdAt).time}</div>}
+                        {orderTime(o) && <div className="qf-meta-val notranslate" translate="no">{orderedDay(orderTime(o))}</div>}
+                        {orderTime(o) && <div className="qf-meta-val">{orderedParts(orderTime(o)).date}</div>}
+                        {orderTime(o) && <div className="qf-meta-val notranslate" translate="no">{orderedParts(orderTime(o)).time}</div>}
                       </div>
                       <div style={{ textAlign: "right", flexShrink: 0 }}>
                         {/* same line height as the order number, so the Ordered and Delivery blocks line up */}
@@ -1382,9 +1422,10 @@ export default function AdminPage() {
                       <div style={{ fontWeight: 600, color: "#111827" }}>{o.guestName || o.user?.name || "Guest"}</div>
                       <div style={{ color: "#6b7280" }}>{[o.guestPhone || o.user?.phone, o.city].filter(Boolean).join(" · ")}</div>
                       {o.deliveryAddress && <div style={{ color: "#9ca3af", fontSize: "11.5px", marginTop: "2px" }}>{o.deliveryAddress}</div>}
-                      <span className={`order-type-badge ${o.source === "whatsapp" ? "whatsapp" : "email"}`}>
-                        {o.source === "whatsapp" ? "WhatsApp" : "Email"}
+                      <span className={`order-type-badge ${o.source === "whatsapp" ? "whatsapp" : o.source === "phone" ? "phone" : "email"}`}>
+                        {o.source === "whatsapp" ? "WhatsApp" : o.source === "phone" ? "Phone" : "Email"}
                       </span>
+                      {o.createdBy && <span className="order-added-tag">Added by admin</span>}
                     </div>
 
                     {count > 0 && (
@@ -1408,9 +1449,8 @@ export default function AdminPage() {
                       </select>
                     </div>
                     <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
-                      {(() => { const editable = EDITABLE_STATUSES.includes(o.status); return (
-                      <AdminActionButton variant="edit" icon="✏️" label="Edit" block onClick={e => openEditOrder(o, e)} aria-disabled={!editable}
-                        aria-label={editable ? `Edit order ${o.orderNumber}` : `${notEditableMsg(o.status)} (order ${o.orderNumber})`} title={editable ? "Edit order" : notEditableMsg(o.status)} />); })()}
+                      <AdminActionButton variant="edit" icon="✏️" label="Edit" block onClick={e => openEditOrder(o, e)}
+                        aria-label={`Edit order ${o.orderNumber}`} title="Edit order" />
                       <AdminActionButton variant="neutral" icon="📄" label="PDF" block onClick={e => openInvoice(o, e)} aria-label={`Invoice PDF for order ${o.orderNumber}`} />
                       <AdminActionButton variant="danger" icon="🗑" label="Delete" block onClick={() => deleteOrder(o._id, o.orderNumber)} aria-label={`Delete order ${o.orderNumber}`} />
                     </div>
@@ -1440,7 +1480,7 @@ export default function AdminPage() {
                   {prodLoading ? "⏳" : "🔄"} Refresh
                 </button>
                 <button onClick={openAddProduct}
-                  style={{ padding: "10px 20px", background: "#2d8a4e", color: "#fff", border: "none", borderRadius: "10px", fontWeight: 700, fontSize: "13.5px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}>
+                  style={ADD_BTN_STYLE}>
                   + Add Product
                 </button>
               </div>
@@ -2207,8 +2247,13 @@ export default function AdminPage() {
 
       {/* ── Edit order panel ── */}
       {editingOrder && token && (
-        <OrderEditPanel order={editingOrder} products={products} deliveryLabel={slotLabel(editingOrder.deliverySlot || "")} token={token}
-          onClose={closeEditOrder} onSaved={onOrderEdited} onReload={() => reloadOrderForEdit(editingOrder._id)} onUnauthorized={() => { setEditingOrder(null); logout(); }} />
+        <OrderEditPanel order={editingOrder} products={products} deliveryLabel={slotLabel(editingOrder.deliverySlot || "")} deliveryCfg={deliveryCfg} token={token}
+          onClose={closeEditOrder} onSaved={onOrderEdited} onPartialSave={replaceOrder} onReload={() => reloadOrderForEdit(editingOrder._id)} onUnauthorized={() => { setEditingOrder(null); logout(); }} />
+      )}
+
+      {newOrderOpen && token && (
+        <NewOrderPanel products={products} deliveryCfg={deliveryCfg} token={token}
+          onClose={closeNewOrder} onCreated={onOrderCreated} onEditExisting={editExistingFromNew} onUnauthorized={() => { setNewOrderOpen(false); logout(); }} />
       )}
 
       {/* ── Toast ── */}

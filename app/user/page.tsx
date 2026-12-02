@@ -13,6 +13,7 @@ interface Order {
   _id: string; orderNumber: string; status: string; total: number; subtotal: number;
   deliveryCharge: number; deliveryAddress: string; deliverySlot: string;
   items: OrderItem[]; createdAt: string;
+  orderedAt?: string; // orders entered by the shop for a phone/WhatsApp order: when the customer ordered
 }
 interface Address { id: string; label: string; line1: string; city: string; pincode?: string; }
 interface WishProd { _id: string; name: string; price: number; imageUrl?: string; category: string; quantityLabel?: string; stock?: number; }
@@ -484,7 +485,7 @@ export default function UserPage() {
                           </div>
                           <div className="up-order-amount" style={{ textAlign: "right", flexShrink: 0 }}>
                             <div style={{ fontWeight: 800, fontSize: "16px", color: "#111827" }}>₹{order.total}</div>
-                            <div style={{ fontSize: "11.5px", color: "#9ca3af", marginTop: "3px" }}>{fmtDate(order.createdAt)}</div>
+                            <div style={{ fontSize: "11.5px", color: "#9ca3af", marginTop: "3px" }}>{fmtDate(order.orderedAt || order.createdAt)}</div>
                             {order.deliverySlot && <div style={{ fontSize: "11px", color: "#6b7280", marginTop: "3px" }}>🕐 {order.deliverySlot}</div>}
                           </div>
                         </div>

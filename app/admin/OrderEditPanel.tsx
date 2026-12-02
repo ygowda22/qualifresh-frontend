@@ -1,16 +1,19 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { siteConfig } from "../../src/config/site";
+import { useMemo, useRef, useState } from "react";
 import { cldImg } from "../lib/img";
-import { isPerKg, qtyText, kg, inr2 } from "../lib/orderItemText";
+import { isPerKg, qtyText, kg, inr2, rateUnit } from "../lib/orderItemText";
+import { todayIn, type DeliveryConfig } from "../lib/deliverySlots";
+import { MAX_QTY, ORDER_PANEL_CSS, ProductSearch, qtyError, rupees, totalsOf, usePanelShell, weightError, type CatalogueProduct } from "./orderPanelKit";
+import DeliveryDatePicker from "./DeliveryDatePicker";
+import { PICK_DELIVERY_DATE, dayDateTime12, deliveryDateError, isIsoDate, latestDeliveryDate } from "./orderDates";
 
-// Admin: edit an order's items. Side panel on ≥1024px, full-screen sheet on phones/tablets.
-// The live summary is display-only; the server recalculates and its numbers are final.
+// Admin: edit an order's items and its delivery date. Side panel on ≥1024px, full-screen sheet on
+// phones/tablets. The live summary is display-only; the server recalculates and its numbers are final.
+// Delivered / cancelled orders: items are locked, only the delivery date can be changed.
 
 const API = "/backend";
-const { delivery: DEL } = siteConfig;
-const MAX_QTY = 999;
 const MAX_PRICE = 100000;
+const EDITABLE_STATUSES = ["pending", "confirmed", "out_for_delivery"];
 
 interface Line {
   key: string;
@@ -26,51 +29,37 @@ interface Line {
   unitInfo?: CatalogueProduct;  // the product (for its unit / price unit)
 }
 
+export type { CatalogueProduct };
 export interface EditableOrderItem { productId?: string | null; name: string; slug: string; quantity: number; price: number; weightKg?: number | null; }
 export interface EditableOrder {
   _id: string; orderNumber: string; status: string; items?: EditableOrderItem[];
   subtotal: number; deliveryCharge: number; total: number; updatedAt?: string; createdAt?: string;
-  deliverySlot?: string; guestName?: string; user?: { name?: string } | null;
+  deliverySlot?: string; deliveryDay?: string; deliveryDate?: string; orderedAt?: string;
+  guestName?: string; user?: { name?: string } | null; createdBy?: { email?: string; at?: string } | null;
 }
-export interface CatalogueProduct { _id: string; name: string; slug: string; price: number; imageUrl?: string; quantityLabel?: string; unit?: string; priceUnit?: string; stock?: number; isActive?: boolean; }
 
 interface Props {
   order: EditableOrder;
   products: CatalogueProduct[];
   deliveryLabel: string;
+  deliveryCfg: DeliveryConfig;
   token: string;
   onClose: () => void;                       // closed without saving
   onSaved: (order: EditableOrder) => void;   // server copy of the updated order
+  onPartialSave: (order: EditableOrder) => void; // items saved but the date was not: update the row, keep the panel open
   onReload: () => Promise<EditableOrder | null>; // fresh copy of this order (or null if gone)
   onUnauthorized: () => void;                // session expired → existing admin login behaviour
 }
 
 let keySeq = 0;
 const nextKey = () => `l${++keySeq}`;
-const rupees = (n: number) => `₹${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
-function totalsOf(lines: { qty: number; price: number; weight?: number | null }[]) {
-  const sub = lines.reduce((s, l) => s + (typeof l.weight === "number" ? Math.round(l.price * 100 * l.weight) : Math.round(l.price * 100) * l.qty), 0);
-  const del = sub === 0 || sub >= DEL.freeDeliveryAbove * 100 ? 0 : DEL.deliveryCharge * 100;
-  return { subtotal: sub / 100, deliveryCharge: del / 100, total: (sub + del) / 100 };
-}
-
-function qtyError(v: string) {
-  if (!/^\d+$/.test(v.trim())) return "Whole number, 1–999";
-  const n = Number(v); return n < 1 || n > MAX_QTY ? "Whole number, 1–999" : "";
-}
-function weightError(v: string) {
-  const t = v.trim();
-  if (!t) return "";
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return "0.05–50 kg, up to 2 decimals";
-  const n = Number(t); return n < 0.05 || n > 50 ? "0.05–50 kg, up to 2 decimals" : "";
-}
-const weighOf = (l: Line) => (l.unitInfo && isPerKg(l.unitInfo) && l.weight.trim() && !weightError(l.weight) ? Number(l.weight) : null);
 function priceError(v: string) {
   const t = v.trim();
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return "Price, up to 2 decimals";
   const n = Number(t); return n <= 0 || n > MAX_PRICE ? `More than ₹0, at most ₹${MAX_PRICE}` : "";
 }
+const weighOf = (l: Line) => (l.unitInfo && isPerKg(l.unitInfo) && l.weight.trim() && !weightError(l.weight) ? Number(l.weight) : null);
 
 // Lines from the stored order. Duplicate lines for the same product at the same price are merged
 // (counts as a change that needs Save); same product at different prices stays separate.
@@ -92,99 +81,47 @@ function linesFromOrder(order: EditableOrder, products: CatalogueProduct[]): { l
   return { lines: out, merged };
 }
 
-export default function OrderEditPanel({ order: initialOrder, products, deliveryLabel, token, onClose, onSaved, onReload, onUnauthorized }: Props) {
+export default function OrderEditPanel({ order: initialOrder, products, deliveryLabel, deliveryCfg, token, onClose, onSaved, onPartialSave, onReload, onUnauthorized }: Props) {
   const [order, setOrder] = useState(initialOrder);
   const [baseItems, setBaseItems] = useState<EditableOrderItem[]>(Array.isArray(initialOrder.items) ? initialOrder.items : []); // "original" for change detection
   const init = useMemo(() => linesFromOrder(initialOrder, products), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [lines, setLines] = useState<Line[]>(init.lines);
   const [mergedOnOpen, setMergedOnOpen] = useState(init.merged);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState<{ message: string; reload?: boolean } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); // server errors per line field
-  const [askDiscard, setAskDiscard] = useState(false);
+  const [deliveryDate, setDeliveryDate] = useState(initialOrder.deliveryDate || "");
+  const [dateServerError, setDateServerError] = useState("");
+  const [now] = useState(() => new Date());
   const panelRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const [vv, setVv] = useState<{ top: number; height: number } | null>(null);
 
   // ── derived ───────────────────────────────────────────────────────────────
+  const itemsEditable = EDITABLE_STATUSES.includes(order.status);
   const originalKey = useMemo(() => JSON.stringify(baseItems.map(i => [i.productId ? String(i.productId) : i.name, i.quantity, i.price, typeof i.weightKg === "number" ? i.weightKg : null])), [baseItems]);
   const currentKey = JSON.stringify(lines.map(l => [l.productId ?? l.name, Number(l.qty), Number(l.price), l.weight.trim() ? Number(l.weight) : null]));
-  const dirty = mergedOnOpen || currentKey !== originalKey;
-  const invalid = lines.some(l => qtyError(l.qty) || priceError(l.price) || weightError(l.weight));
-  const canSave = dirty && lines.length > 0 && !invalid && !saving;
+  const itemsDirty = itemsEditable && (mergedOnOpen || currentKey !== originalKey);
+  const orderedAt = order.orderedAt || order.createdAt;
+  const orderDay = orderedAt ? todayIn(deliveryCfg.timeZone, new Date(orderedAt)) : "";
+  const dateDirty = !!deliveryDate && deliveryDate !== (order.deliveryDate || "");
+  const dateError = dateServerError || (dateDirty ? deliveryDateError(deliveryDate, orderDay, deliveryCfg, now) : "");
+  const dirty = itemsDirty || dateDirty;
+  const invalid = itemsEditable && lines.some(l => qtyError(l.qty) || priceError(l.price) || weightError(l.weight));
+  const dateMissing = !isIsoDate(deliveryDate);
+  // a cleared (or still missing) delivery date: Save says "Pick a delivery date" instead of saving
+  const blockedByDate = dateMissing && (dirty || !!order.deliveryDate);
+  const canSave = !dateMissing && dirty && (!itemsEditable || lines.length > 0) && !invalid && !dateError && !saving;
+  const saveEnabled = canSave || (blockedByDate && !saving);
   const before = { subtotal: order.subtotal, deliveryCharge: order.deliveryCharge, total: order.total };
   const after = totalsOf(lines.map(l => ({ qty: qtyError(l.qty) ? 0 : Number(l.qty), price: priceError(l.price) ? 0 : Number(l.price), weight: weighOf(l) })));
   const customer = order.guestName || order.user?.name || "Guest";
 
-  // ── open/close behaviour ─────────────────────────────────────────────────
-  const dirtyRef = useRef(dirty); dirtyRef.current = dirty;
-  const askRef = useRef(askDiscard); askRef.current = askDiscard;
-  const closedRef = useRef(false);
-  function finish(cb: () => void) {
-    if (closedRef.current) return;
-    closedRef.current = true;
-    if (window.history.state?.qfOrderEdit) window.history.back(); // drop the entry added on open
-    cb();
-  }
-  function requestClose() {
-    if (saving) return;
-    if (dirtyRef.current) setAskDiscard(true); else finish(onClose);
-  }
-
-  useEffect(() => {
-    // Back button / phone back gesture closes the panel (asking first if there are changes)
-    window.history.pushState({ ...(window.history.state || {}), qfOrderEdit: true }, "", window.location.href);
-    const onPop = () => {
-      if (closedRef.current) return;
-      if (dirtyRef.current) {
-        window.history.pushState({ ...(window.history.state || {}), qfOrderEdit: true }, "", window.location.href);
-        setAskDiscard(true);
-      } else { closedRef.current = true; onClose(); }
-    };
-    window.addEventListener("popstate", onPop);
-    // Background must not scroll behind the panel
-    const html = document.documentElement, body = document.body;
-    const prev = [html.style.overflow, body.style.overflow];
-    html.style.overflow = "hidden"; body.style.overflow = "hidden";
-    // Keep the Save bar above the on-screen keyboard (visual viewport)
-    const v = window.visualViewport;
-    const onVv = () => { if (v) setVv({ top: v.offsetTop, height: v.height }); };
-    v?.addEventListener("resize", onVv); v?.addEventListener("scroll", onVv); onVv();
-    titleRef.current?.focus();
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      html.style.overflow = prev[0]; body.style.overflow = prev[1];
-      v?.removeEventListener("resize", onVv); v?.removeEventListener("scroll", onVv);
-    };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Escape closes (or dismisses an open prompt). Listened for on the whole document: Safari does
-  // not focus buttons on click, so focus may not be inside the panel when Escape is pressed.
-  const escRef = useRef<() => void>(() => {});
-  escRef.current = () => {
-    if (askRef.current) setAskDiscard(false);
-    else if (confirmRemove) setConfirmRemove(null);
-    else requestClose();
-  };
-  useEffect(() => {
-    const onDocKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); escRef.current(); } };
-    document.addEventListener("keydown", onDocKey);
-    return () => document.removeEventListener("keydown", onDocKey);
-  }, []);
-
-  // Tab stays inside the panel
-  function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Tab" && panelRef.current) {
-      const f = [...panelRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [tabindex="0"]')].filter(el => el.offsetParent !== null);
-      if (!f.length) return;
-      const first = f[0], last = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    }
-  }
+  const { askDiscard, setAskDiscard, finish, requestClose, onKeyDown, closedRef, sheetStyle } = usePanelShell({
+    historyKey: "qfOrderEdit", dirty, saving, onClose, titleRef, panelRef,
+    onEscape: () => { if (confirmRemove) { setConfirmRemove(null); return true; } return false; },
+  });
 
   // ── editing ──────────────────────────────────────────────────────────────
   function update(key: string, patch: Partial<Line>) {
@@ -205,38 +142,61 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
     const existing = lines.find(l => l.productId === pid);
     if (existing) step(existing.key, +1);
     else setLines(ls => [...ls, { key: nextKey(), productId: pid, name: p.name, slug: p.slug, qty: "1", price: String(p.price), imageUrl: p.imageUrl, quantityLabel: p.quantityLabel, weight: "", unitInfo: p }]);
-    setSearch(""); setError(null);
+    setError(null);
   }
-  const results = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return [];
-    return products.filter(p => String(p.name || "").toLowerCase().includes(q)).slice(0, 20);
-  }, [search, products]);
+  function chooseDate(iso: string) { setDeliveryDate(iso); setDateServerError(""); setError(null); }
 
-  // ── save ─────────────────────────────────────────────────────────────────
+  // ── save: items first (if changed and editable), then the delivery date — each with its own conflict check ──
+  async function send(url: string, body: object) {
+    return fetch(url, { method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  }
   async function save() {
-    if (!canSave || savingRef.current) return;
-    savingRef.current = true; setSaving(true); setError(null); setFieldErrors({});
+    if (savingRef.current) return;
+    if (blockedByDate) { setError({ message: PICK_DELIVERY_DATE }); return; }
+    if (!canSave) return;
+    savingRef.current = true; setSaving(true); setError(null); setFieldErrors({}); setDateServerError("");
+    let cur: EditableOrder = order, itemsSaved = false;
     try {
-      const r = await fetch(`${API}/api/orders/${order._id}/items`, {
-        method: "PATCH",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
+      if (itemsDirty) {
+        const r = await send(`${API}/api/orders/${order._id}/items`, {
           items: lines.map(l => ({ productId: l.productId, name: l.name, slug: l.slug, quantity: Number(l.qty), price: Number(l.price), ...(weighOf(l) !== null ? { weightKg: weighOf(l) } : {}) })),
           expectedUpdatedAt: order.updatedAt || order.createdAt,
-        }),
-      });
-      if (r.status === 401) { closedRef.current = true; onUnauthorized(); return; }
-      const d = await r.json().catch(() => ({}));
-      if (r.ok) { finish(() => onSaved(d)); return; }
-      if (r.status === 409) { setError({ message: d.message || "This order was changed by someone else. Reload and try again.", reload: true }); return; }
-      const m = /^items\.(\d+)\.(quantity|price|productId|weightKg)$/.exec(d.field || "");
-      if (m && lines[Number(m[1])]) {
-        const which = m[2] === "quantity" ? "qty" : m[2] === "price" ? "price" : m[2] === "weightKg" ? "weight" : "product";
-        setFieldErrors({ [`${lines[Number(m[1])].key}.${which}`]: d.message });
-      } else setError({ message: d.message || `Couldn't save (error ${r.status}).` });
+        });
+        if (r.status === 401) { closedRef.current = true; onUnauthorized(); return; }
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          if (r.status === 409) { setError({ message: d.message || "This order was changed by someone else. Reload and try again.", reload: true }); return; }
+          const m = /^items\.(\d+)\.(quantity|price|productId|weightKg)$/.exec(d.field || "");
+          if (m && lines[Number(m[1])]) {
+            const which = m[2] === "quantity" ? "qty" : m[2] === "price" ? "price" : m[2] === "weightKg" ? "weight" : "product";
+            setFieldErrors({ [`${lines[Number(m[1])].key}.${which}`]: d.message });
+          } else setError({ message: d.message || `Couldn't save (error ${r.status}).` });
+          return;
+        }
+        cur = { ...d, createdBy: d.createdBy ?? order.createdBy }; itemsSaved = true;
+      }
+      if (dateDirty) {
+        const r = await send(`${API}/api/orders/${order._id}/delivery`, { deliveryDate, expectedUpdatedAt: cur.updatedAt || cur.createdAt });
+        if (r.status === 401) { closedRef.current = true; onUnauthorized(); return; }
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          const msg = d.message || `Couldn't save the delivery date (error ${r.status}).`;
+          if (itemsSaved) {
+            // the items are saved: show that, keep the panel open with the saved copy as the new original
+            setOrder(cur); setBaseItems(Array.isArray(cur.items) ? cur.items : []); setMergedOnOpen(false);
+            setLines(linesFromOrder(cur, products).lines); onPartialSave(cur);
+            setError({ message: `Items saved. The delivery date was not saved: ${msg}`, reload: r.status === 409 });
+          } else if (r.status === 409) setError({ message: msg, reload: true });
+          else if (d.field === "deliveryDate") setDateServerError(msg);
+          else setError({ message: msg });
+          return;
+        }
+        cur = d;
+      }
+      finish(() => onSaved(cur));
     } catch {
-      setError({ message: "Couldn't save. Check your connection and try again." });
+      if (itemsSaved) { setOrder(cur); setBaseItems(Array.isArray(cur.items) ? cur.items : []); setMergedOnOpen(false); setLines(linesFromOrder(cur, products).lines); onPartialSave(cur); }
+      setError({ message: itemsSaved ? "Items saved. The delivery date was not saved — check your connection and try again." : "Couldn't save. Check your connection and try again." });
     } finally {
       savingRef.current = false; setSaving(false);
     }
@@ -248,46 +208,12 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
     const next = linesFromOrder(fresh, products);
     setOrder(fresh); setLines(next.lines); setMergedOnOpen(next.merged); setFieldErrors({}); setConfirmRemove(null);
     setBaseItems(Array.isArray(fresh.items) ? fresh.items : []); // the fresh copy is the new "original"
-    if (!["pending", "confirmed", "out_for_delivery"].includes(fresh.status))
-      setError({ message: `${fresh.status === "delivered" ? "Delivered" : fresh.status === "cancelled" ? "Cancelled" : "This"} orders can't be edited.` });
+    setDeliveryDate(fresh.deliveryDate || ""); setDateServerError("");
   }
-
-  const sheetStyle: React.CSSProperties = vv ? { top: vv.top, height: vv.height } : {};
 
   return (
     <div className="oe-root" role="presentation">
-      <style>{`
-        .oe-root{position:fixed;inset:0;z-index:600}
-        .oe-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.45)}
-        .oe-panel{position:absolute;right:0;top:0;bottom:0;width:min(560px,100vw);background:#fff;display:flex;flex-direction:column;box-shadow:-6px 0 40px rgba(0,0,0,.18);outline:none;overscroll-behavior:contain}
-        .oe-head{padding:16px 18px 12px;border-bottom:1px solid #f1f5f9;display:flex;gap:10px;align-items:flex-start}
-        .oe-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:12px 18px}
-        .oe-foot{border-top:1px solid #e5e7eb;padding:12px 18px calc(12px + env(safe-area-inset-bottom));background:#fff}
-        .oe-line{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:12px 0;border-bottom:1px solid #f1f5f9}
-        .oe-ctrls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
-        .oe-input{padding:7px 10px;border-radius:8px;border:1.5px solid #e5e7eb;font-size:13px;background:#fff;color:#111827;font-family:inherit;min-width:0}
-        .oe-input:focus-visible,.oe-btn:focus-visible,.oe-step:focus-visible,.oe-x:focus-visible,.oe-result:focus-visible{outline:2px solid #2d8a4e;outline-offset:2px}
-        .oe-input.err{border-color:#ef4444}
-        .oe-step{width:34px;height:34px;border-radius:8px;border:1.5px solid #e5e7eb;background:#fff;color:#111827;font-size:17px;font-weight:700;cursor:pointer;line-height:1}
-        .oe-btn{padding:9px 16px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;border:none;font-family:inherit;white-space:nowrap}
-        .oe-btn:disabled{cursor:not-allowed;opacity:.55}
-        .oe-x{background:none;border:none;font-size:20px;color:#6b7280;cursor:pointer;width:36px;height:36px;border-radius:8px;flex-shrink:0}
-        .oe-result{display:flex;width:100%;gap:10px;align-items:center;padding:8px;border:none;background:#fff;border-radius:8px;cursor:pointer;text-align:left;font-family:inherit}
-        .oe-result:hover{background:#f0fdf4}
-        .oe-tag{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:6px;white-space:nowrap}
-        .oe-err{font-size:11.5px;color:#dc2626;margin-top:4px}
-        @media(pointer:coarse){
-          .oe-input{font-size:16px}
-          .oe-step{width:44px;height:44px}
-          .oe-btn{min-height:44px}
-        }
-        @media(max-width:1023px){
-          .oe-panel{width:100vw;left:0;box-shadow:none}
-          .oe-input{font-size:16px}
-          .oe-step{width:44px;height:44px}
-          .oe-btn{min-height:44px;font-size:15px}
-        }
-      `}</style>
+      <style>{ORDER_PANEL_CSS}</style>
       <div className="oe-backdrop" onClick={requestClose} />
       <div ref={panelRef} className="oe-panel" role="dialog" aria-modal="true" aria-labelledby="oe-title" onKeyDown={onKeyDown} style={sheetStyle}>
         <div className="oe-head">
@@ -303,7 +229,21 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
         </div>
 
         <div className="oe-body">
-          {lines.length === 0 && (
+          <section className="oe-sec" aria-label="Dates" data-edit-dates>
+            <div style={{ fontSize: "12px", color: "#6b7280", marginBottom: "10px" }}>
+              <span style={{ fontWeight: 700, color: "#374151" }}>Order date: </span>
+              <span translate="no" className="notranslate" data-order-date>{orderedAt ? dayDateTime12(new Date(orderedAt), deliveryCfg.timeZone) : "—"}</span>
+            </div>
+            <DeliveryDatePicker id="oe-delivery" value={deliveryDate} onChange={chooseDate} cfg={deliveryCfg} now={now}
+              min={orderDay} max={latestDeliveryDate(deliveryCfg, now)} error={dateError} />
+          </section>
+
+          {!itemsEditable && (
+            <p style={{ fontSize: "12.5px", color: "#92400e", background: "#fffbeb", borderRadius: "8px", padding: "9px 12px" }} data-items-locked>
+              {`${order.status === "delivered" ? "Delivered" : "Cancelled"} order: items can't be changed. You can still change the delivery date.`}
+            </p>
+          )}
+          {itemsEditable && lines.length === 0 && (
             <p style={{ fontSize: "13px", color: "#b91c1c", background: "#fef2f2", borderRadius: "8px", padding: "10px 12px" }}>An order needs at least one item. Add a product below.</p>
           )}
           {lines.map(l => {
@@ -324,7 +264,11 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
                     </div>
                     <div style={{ fontWeight: 700, color: "#111827", whiteSpace: "nowrap", fontSize: "13.5px" }} aria-label={`Line amount for ${l.name}`}>{lineAmount === null ? "—" : rupees(lineAmount)}</div>
                   </div>
-                  {confirmRemove === l.key ? (
+                  {!itemsEditable ? (
+                    <div style={{ fontSize: "12px", color: "#6b7280", marginTop: "4px" }} data-locked-line>
+                      {(l.unitInfo ? qtyText({ name: l.name, quantity: Number(l.qty), price: Number(l.price), weightKg: weighOf(l) }, l.unitInfo) : `× ${l.qty}`)} · ₹{Number(l.price)}/{l.unitInfo ? rateUnit(l.unitInfo) : "ea"}
+                    </div>
+                  ) : confirmRemove === l.key ? (
                     <div className="oe-ctrls" role="alertdialog" aria-label={`Remove ${l.name}?`}>
                       <span style={{ fontSize: "13px", color: "#374151" }}>Remove this item?</span>
                       <button type="button" className="oe-btn" style={{ background: "#fef2f2", color: "#ef4444" }} onClick={() => remove(l.key)} aria-label={`Confirm remove ${l.name}`}>Remove</button>
@@ -347,7 +291,7 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
                       )}
                       <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", color: "#6b7280" }}>
                         ₹<input className={`oe-input${pErr ? " err" : ""}`} value={l.price} inputMode="decimal" style={{ width: "86px" }}
-                          aria-label={`Price per unit of ${l.name}`} aria-invalid={!!pErr} onChange={e => update(l.key, { price: e.target.value })} />{perKg ? "/kg" : "/ea"}
+                          aria-label={`Price per unit of ${l.name}`} aria-invalid={!!pErr} onChange={e => update(l.key, { price: e.target.value })} />/{l.unitInfo ? rateUnit(l.unitInfo) : "ea"}
                       </label>
                       <button type="button" className="oe-btn" style={{ background: "#fef2f2", color: "#ef4444", marginLeft: "auto", padding: "7px 10px" }}
                         onClick={() => setConfirmRemove(l.key)} aria-label={`Remove ${l.name}`}>🗑 Remove</button>
@@ -356,7 +300,7 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
                   {qErr && <div className="oe-err" role="alert">Quantity: {qErr}</div>}
                   {pErr && <div className="oe-err" role="alert">Price: {pErr}</div>}
                   {wErr && <div className="oe-err" role="alert">Weight: {wErr}</div>}
-                  {perKg && lineAmount !== null && (
+                  {itemsEditable && perKg && lineAmount !== null && (
                     <div style={{ fontSize: "12px", color: "#6b7280", marginTop: "4px" }} data-weigh-text>
                       {weighOf(l) !== null ? `${kg(weighOf(l) as number)} kg` : qtyText({ name: l.name, quantity: Number(l.qty), price: Number(l.price) }, l.unitInfo)} × ₹{Number(l.price)}/kg = {inr2(lineAmount)}
                     </div>
@@ -367,30 +311,7 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
             );
           })}
 
-          <div style={{ marginTop: "14px" }}>
-            <label htmlFor="oe-search" style={{ fontSize: "12px", fontWeight: 700, color: "#374151", display: "block", marginBottom: "6px" }}>+ Add product</label>
-            <input id="oe-search" className="oe-input" style={{ width: "100%", boxSizing: "border-box" }} placeholder="Search products…" value={search}
-              onChange={e => setSearch(e.target.value)} autoComplete="off" aria-controls="oe-results" />
-            {search.trim() && (
-              <div id="oe-results" role="listbox" aria-label="Product search results" style={{ marginTop: "6px", border: "1px solid #f1f5f9", borderRadius: "10px", padding: "4px" }}>
-                {results.length === 0 ? <div style={{ padding: "10px", fontSize: "13px", color: "#9ca3af" }}>No products found</div> : results.map(p => (
-                  <button key={p._id} type="button" role="option" aria-selected={false} className="oe-result" onClick={() => addProduct(p)} aria-label={`Add ${p.name}`}>
-                    {p.imageUrl ? <img src={cldImg(p.imageUrl, 100)} alt="" style={{ width: "36px", height: "36px", borderRadius: "6px", objectFit: "cover", flexShrink: 0 }} />
-                      : <span style={{ width: "36px", height: "36px", borderRadius: "6px", background: "#f0fdf4", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>🥬</span>}
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#111827", overflowWrap: "anywhere" }}>{p.name}</span>
-                      <span style={{ display: "block", fontSize: "11.5px", color: "#9ca3af" }}>{p.quantityLabel || p.unit || ""}</span>
-                    </span>
-                    <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "3px" }}>
-                      <span style={{ fontSize: "13px", fontWeight: 700, color: "#111827" }}>{rupees(Number(p.price))}</span>
-                      {p.stock === 0 && <span className="oe-tag" style={{ background: "#fef2f2", color: "#ef4444" }}>Out of stock</span>}
-                      {p.isActive === false && <span className="oe-tag" style={{ background: "#fef3c7", color: "#92400e" }}>Inactive</span>}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {itemsEditable && <ProductSearch products={products} onPick={addProduct} />}
         </div>
 
         <div className="oe-foot">
@@ -414,7 +335,7 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
           ) : (
             <div style={{ display: "flex", gap: "10px" }}>
               <button type="button" className="oe-btn" style={{ flex: 1, background: "#f3f4f6", color: "#374151" }} onClick={requestClose}>Cancel</button>
-              <button type="button" className="oe-btn" style={{ flex: 2, background: canSave ? "#2d8a4e" : "#e5e7eb", color: canSave ? "#fff" : "#9ca3af" }} onClick={save} disabled={!canSave} aria-label="Save order changes">
+              <button type="button" className="oe-btn" style={{ flex: 2, background: saveEnabled ? "#2d8a4e" : "#e5e7eb", color: saveEnabled ? "#fff" : "#9ca3af" }} onClick={save} disabled={!saveEnabled} aria-label="Save order changes">
                 {saving ? "Saving…" : "Save"}
               </button>
             </div>

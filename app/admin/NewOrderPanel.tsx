@@ -193,7 +193,7 @@ export default function NewOrderPanel({ products, deliveryCfg, token, onClose, o
       <div ref={panelRef} className="oe-panel" role="dialog" aria-modal="true" aria-labelledby="no-title" onKeyDown={onKeyDown} style={sheetStyle} data-new-order>
         <div className="oe-head">
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="no-title" ref={titleRef} tabIndex={-1} style={{ margin: 0, fontSize: "17px", fontWeight: 800, color: "#111827", outline: "none" }}>New order</h2>
+            <h2 id="no-title" ref={titleRef} tabIndex={-1} style={{ margin: 0, fontSize: "17px", fontWeight: 800, color: "#111827", outline: "none" }}>Add order</h2>
             <div style={{ fontSize: "12.5px", color: "#6b7280", marginTop: "3px" }}>For an order received by WhatsApp or phone. No message is sent to the customer.</div>
           </div>
           <button type="button" className="oe-x" onClick={requestClose} aria-label="Close new order panel">✕</button>

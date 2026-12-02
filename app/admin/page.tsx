@@ -497,7 +497,7 @@ export default function AdminPage() {
     // show it at the top of the list
     setOrderSearch(""); setOrderFilter("all"); setDeliveryFilter("all"); setOrderPage(0);
     ordersTopRef.current?.scrollIntoView?.({ block: "start" });
-    showToast(`✓ ${created.orderNumber} created`);
+    showToast(`✓ ${created.orderNumber} added`);
   }
   function editExistingFromNew(id: string) {
     setNewOrderOpen(false);
@@ -1311,8 +1311,8 @@ export default function AdminPage() {
                     <optgroup label="By day">{deliveryOpts.days.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}</optgroup>
                   )}
                 </select>
-                <button type="button" className="admin-new-order" onClick={openNewOrder} aria-label="New order" title="Enter an order received by WhatsApp or phone" style={{ ...ADD_BTN_STYLE, alignSelf: "center" }}>
-                  + New order
+                <button type="button" className="admin-new-order" onClick={openNewOrder} aria-label="Add order" title="Enter an order received by WhatsApp or phone" style={{ ...ADD_BTN_STYLE, alignSelf: "center" }}>
+                  + Add Order
                 </button>
               </div>
             </div>

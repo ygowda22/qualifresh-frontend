@@ -5,6 +5,7 @@ import { siteConfig } from "../../src/config/site";
 import { useCart } from "../context/CartContext";
 import { cldImg } from "../lib/img";
 import { usePerPage, useScrollToGridAfterPageChange } from "../lib/usePerPage";
+import { isOutOfStock, OutOfStockLabel, OUT_OF_STOCK_IMG_STYLE } from "../lib/stock";
 
 interface Product {
   _id: string; name: string; price: number; slug: string;
@@ -286,9 +287,6 @@ function ProductsContent({ initialProducts, initialCategories }: ProductsClientP
         .p-card-img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .45s;background:linear-gradient(135deg,#f0fdf4,#dcfce7);}
         .p-card:hover .p-card-img{transform:scale(1.08);}
         .p-card-overlay{position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.2) 0%,transparent 55%);pointer-events:none;}
-        .p-stock-badge{position:absolute;bottom:8px;right:8px;font-size:10px;padding:2px 8px;border-radius:8px;font-weight:600;color:#fff;}
-        .p-stock-in{background:rgba(22,163,74,.9);}
-        .p-stock-out{background:rgba(220,38,38,.9);}
         .p-wish-btn{position:absolute;top:8px;right:8px;background:rgba(255,255,255,0.92);border:none;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:16px;box-shadow:0 1px 4px rgba(0,0,0,.15);transition:transform .15s;padding:0;}
         .p-wish-btn:hover{transform:scale(1.15);}
         .p-card-body{padding:0.85rem 0.95rem;display:flex;flex-direction:column;flex:1;}
@@ -421,6 +419,7 @@ function ProductsContent({ initialProducts, initialCategories }: ProductsClientP
               {paginated.map((p, i) => {
                 const qty = cart[p._id] || 0;
                 const inStock = p.available !== false && p.stock !== 0;
+                const soldOut = isOutOfStock(p);
                 return (
                   <div key={p._id} className="p-card"
                     style={{ animation: `pfadeUp .4s ${(i % perPage) * 0.03}s both` }}
@@ -428,14 +427,12 @@ function ProductsContent({ initialProducts, initialCategories }: ProductsClientP
                     <div className="p-card-img-wrap">
                       {p.imageUrl && p.imageUrl.startsWith("http") ? (
                         <img src={cldImg(p.imageUrl, 480)} alt={p.name} loading={i % perPage < 4 ? undefined : "lazy"} className="p-card-img"
-                          style={{ transform: hov === p._id ? "scale(1.08)" : "scale(1)" }} />
+                          style={{ transform: hov === p._id ? "scale(1.08)" : "scale(1)", ...(soldOut ? OUT_OF_STOCK_IMG_STYLE : {}) }} />
                       ) : (
-                        <div className="p-card-img" style={{ display: "flex", alignItems: "center", justifyContent: "center", fontSize: "52px" }}>🥬</div>
+                        <div className="p-card-img" style={{ display: "flex", alignItems: "center", justifyContent: "center", fontSize: "52px", ...(soldOut ? OUT_OF_STOCK_IMG_STYLE : {}) }}>🥬</div>
                       )}
                       <div className="p-card-overlay" />
-                      <div className={`p-stock-badge ${inStock ? "p-stock-in" : "p-stock-out"}`}>
-                        {inStock ? "In Stock" : "Out of Stock"}
-                      </div>
+                      {soldOut && <OutOfStockLabel />}
                       <button className="p-wish-btn"
                         onClick={(e) => { e.stopPropagation(); toggleWishlist(p._id); }}
                         title={wishlist.includes(p._id) ? "Remove from wishlist" : "Add to wishlist"}>

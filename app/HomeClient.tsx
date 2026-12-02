@@ -9,6 +9,7 @@ import { useCart } from "./context/CartContext";
 import TestimonialLightbox from "./components/TestimonialLightbox";
 import { cldImg } from "./lib/img";
 import { usePerPage, useScrollToGridAfterPageChange } from "./lib/usePerPage";
+import { isOutOfStock, OutOfStockLabel, OUT_OF_STOCK_IMG_STYLE } from "./lib/stock";
 
 const { delivery: DEL } = siteConfig;
 
@@ -961,6 +962,7 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
             <div ref={productGridRef} className="prod-grid" key={`${page}|${cat}|${search}`} style={{ display: "grid" }}>
               {paginated.map((p, i) => {
                 const qty = cart[p._id] || 0;
+                const soldOut = isOutOfStock(p);
                 return (
                   <div key={p._id} className="lift"
                     style={{ background: "#fff", borderRadius: "13px", border: "1px solid #e9ede4", overflow: "hidden", boxShadow: "0 2px 8px rgba(0,0,0,.05)", animation: `fadeUp .4s ${(i % PER_PAGE) * 0.03}s both`, display: "flex", flexDirection: "column" }}
@@ -968,14 +970,12 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
                     <div className="prod-img" style={{ aspectRatio: "4/3", overflow: "hidden", position: "relative", flexShrink: 0 }}>
                       {p.imageUrl && p.imageUrl.startsWith("http") ? (
                         <img src={cldImg(p.imageUrl, 480)} alt={p.name} loading={i % PER_PAGE < 4 ? undefined : "lazy"}
-                          style={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform .45s", transform: hov === p._id ? "scale(1.08)" : "scale(1)" }} />
+                          style={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform .45s", transform: hov === p._id ? "scale(1.08)" : "scale(1)", ...(soldOut ? OUT_OF_STOCK_IMG_STYLE : {}) }} />
                       ) : (
-                        <div style={{ width: "100%", height: "100%", background: "linear-gradient(135deg,#f0fdf4,#dcfce7)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "52px" }}>🥬</div>
+                        <div style={{ width: "100%", height: "100%", background: "linear-gradient(135deg,#f0fdf4,#dcfce7)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "52px", ...(soldOut ? OUT_OF_STOCK_IMG_STYLE : {}) }}>🥬</div>
                       )}
                       <div style={{ position: "absolute", inset: 0, background: "linear-gradient(0deg,rgba(0,0,0,.2) 0%,transparent 55%)" }} />
-                      <div style={{ position: "absolute", bottom: "8px", right: "8px", background: p.stock > 0 ? "rgba(22,163,74,.9)" : "rgba(220,38,38,.9)", color: "#fff", fontSize: "10px", padding: "2px 8px", borderRadius: "8px", fontWeight: 600 }}>
-                        {p.stock > 0 ? "In Stock" : "Out of Stock"}
-                      </div>
+                      {soldOut && <OutOfStockLabel />}
                       <button onClick={(e) => { e.stopPropagation(); toggleWishlist(p._id); }}
                         title={wishlist.includes(p._id) ? "Remove from wishlist" : "Add to wishlist"}
                         style={{ position: "absolute", top: "8px", right: "8px", background: "rgba(255,255,255,0.92)", border: "none", borderRadius: "50%", width: "30px", height: "30px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: "16px", boxShadow: "0 1px 4px rgba(0,0,0,.15)", transition: "transform .15s", padding: 0 }}

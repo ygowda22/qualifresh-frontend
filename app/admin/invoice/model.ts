@@ -3,7 +3,7 @@
 import { invoiceConfig } from "../../../src/config/invoice";
 import { qtyText, rateUnit, subLabel, linePaise, isPerKg, type ProductUnitInfo } from "../../lib/orderItemText";
 import { deliveryText } from "../deliveryFilter";
-import { orderedDayDate } from "../orderedDay";
+import { orderedDayDate, orderTime } from "../orderedDay";
 
 export type InvoiceConfig = typeof invoiceConfig;
 export interface InvoiceProduct extends ProductUnitInfo { _id: string }
@@ -11,6 +11,7 @@ export interface InvoiceProduct extends ProductUnitInfo { _id: string }
 export interface InvoiceOrder {
   orderNumber: string;
   createdAt?: string;
+  orderedAt?: string;      // admin-entered orders: the order date (used instead of createdAt)
   deliverySlot?: string;
   deliveryDate?: string;   // "YYYY-MM-DD" (orders from the delivery-dates release on)
   deliveryWindow?: string;
@@ -205,13 +206,14 @@ export function buildInvoice(order: InvoiceOrder, cfg: InvoiceConfig = invoiceCo
   const total = Number(order.total) || 0;
   const totalRounded = Math.round(total);
   const ro = Math.round((totalRounded - total) * 100) / 100;
-  const dt = istDate(order.createdAt);
+  const placed = orderTime(order); // the order date (admin-entered orders) or the creation time
+  const dt = istDate(placed);
   const text = [name, address, ...rows.map(r => r.name)].join(" ");
   return {
     cfg,
     orderNumber: order.orderNumber,
     dateText: dt ? `${dt.d}-${String(dt.m).padStart(2, "0")}-${dt.y}` : "",
-    orderDateText: orderedDayDate(order.createdAt),
+    orderDateText: orderedDayDate(placed),
     // "Saturday, 29-11-2026" (+ " (window)"); old orders: the day only, in English ("Mercredi" → "Wednesday")
     delivery: [deliveryText(order), order.deliveryWindow?.trim() ? `(${order.deliveryWindow.trim()})` : ""].filter(Boolean).join(" "),
     customer: { name, phone, address },
@@ -224,7 +226,7 @@ export function buildInvoice(order: InvoiceOrder, cfg: InvoiceConfig = invoiceCo
     amountInWords: rupeesInWords(totalRounded),
     upi: upiLink(cfg, totalRounded, order.orderNumber),
     qrCaption: `Scan to pay ${inr(totalRounded)} · UPI: ${cfg.upi.id}`,
-    fileName: invoiceFileName(order.orderNumber, order.guestName || order.user?.name, order.createdAt),
+    fileName: invoiceFileName(order.orderNumber, order.guestName || order.user?.name, placed),
     pages: paginate(rows),
     hasHangul: HANGUL.test(text),
     itemCount: rows.length,

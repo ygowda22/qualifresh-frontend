@@ -7,6 +7,7 @@ import { useCart } from "../context/CartContext";
 import { qtyText, isWeighed, linePaise, inr2, type ProductUnitInfo } from "../lib/orderItemText";
 import ProductCard, { PRODUCTS_CARD_CSS } from "../components/ProductCard";
 import { mergeCategoryData, type Category } from "../lib/categories";
+import { useOrderingEnabled } from "../lib/storeSettings";
 
 interface UserData { name: string; email: string; token: string; phone?: string; createdAt?: string; }
 interface OrderItem { name: string; quantity: number; price: number; productId?: string | null; weightKg?: number | null; }
@@ -75,20 +76,14 @@ export default function UserPage() {
   const [wishProds, setWishProds]   = useState<WishProd[]>([]);
   // Wishlist cards = the Products page card: same category names/colours, same "ordering off" rule
   const [wishCats, setWishCats]       = useState<Category[]>(siteConfig.categories);
-  const [cartEnabled, setCartEnabled] = useState(true);
+  const cartEnabled = useOrderingEnabled(); // store ordering switch (server)
   const [wishHov, setWishHov]         = useState<string | null>(null);
 
   useEffect(() => {
-    try { setCartEnabled(localStorage.getItem("qf_cart_enabled") !== "false"); } catch {}
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === "qf_cart_enabled") setCartEnabled(localStorage.getItem("qf_cart_enabled") !== "false");
-    };
-    window.addEventListener("storage", onStorage);
     fetch("/backend/api/categories")
       .then(r => (r.ok ? r.json() : []))
       .then(d => setWishCats(mergeCategoryData(d)))
       .catch(() => { /* built-in names stay */ });
-    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   useEffect(() => {

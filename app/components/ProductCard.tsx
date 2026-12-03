@@ -1,17 +1,15 @@
 "use client";
 // The product card for every product listing: Home grid, Products grid and the My Account wishlist.
-// One file, three variants. Each variant keeps that page's current look and behaviour exactly
-// (markup, classes and styles moved here unchanged). Click handlers stay in the pages.
+// Two variants: "home" (Home grid) and "products" (Products page + My Account wishlist, which use the
+// same card). Click handlers stay in the pages.
 //
-// Differences kept on purpose (as on main, 02-12-2026):
+// Differences kept on purpose between the two variants:
 //   home     — inline styles + page's .lift class; <h3> name; size label line always rendered;
 //              16px cart icon; ordering off → "Ordering paused"; Out of Stock button when stock === 0.
 //   products — .p-card* classes (PRODUCTS_CARD_CSS); <p> name; size label only if set; category falls
 //              back to the raw key; 15px cart icon; ordering off → "WhatsApp Order" link;
 //              Out of Stock button when available === false or stock === 0.
-//   wishlist — compact .up-wish-card (WISHLIST_CARD_CSS); no category, no "/kg"; ❤️ removes;
-//              "+ Add to Cart" (adds one each click, no − / +); Out of Stock button when stock === 0.
-// The out-of-stock label + image fade is the shared rule from lib/stock for all three.
+// The out-of-stock label + image fade is the shared rule from lib/stock for both.
 import type { CSSProperties } from "react";
 import { siteConfig } from "../../src/config/site";
 import { cldImg } from "../lib/img";
@@ -22,7 +20,7 @@ export interface ProductCardProduct {
   quantityLabel?: string; available?: boolean; stock?: number; priceUnit?: string;
 }
 
-/** Card CSS for the Products page — included in that page's <style> at the same place as before. */
+/** Card CSS for the "products" variant — each page using it includes this in its <style>. */
 export const PRODUCTS_CARD_CSS = `
         .p-card{background:#fff;border-radius:13px;border:1px solid #e9ede4;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.05);display:flex;flex-direction:column;transition:transform .25s cubic-bezier(.4,0,.2,1),box-shadow .25s cubic-bezier(.4,0,.2,1);}
         .p-card:hover{transform:translateY(-5px);box-shadow:0 16px 40px rgba(0,0,0,.14);}
@@ -48,12 +46,6 @@ export const PRODUCTS_CARD_CSS = `
         .p-qty-plus{background:#2d8a4e;color:#fff;}
         .p-qty-plus:hover{background:#1f6b3a;}
         .p-qty-val{font-weight:800;font-size:15px;color:#166534;min-width:24px;text-align:center;}
-`;
-
-/** Card CSS for the My Account wishlist — included in that page's <style> at the same place as before. */
-export const WISHLIST_CARD_CSS = `
-        .up-wish-card{border:1.5px solid #e9ede4;border-radius:13px;overflow:hidden;transition:box-shadow .2s,border-color .2s;background:#fff;}
-        .up-wish-card:hover{box-shadow:0 6px 24px rgba(0,0,0,.1);border-color:#b6d6c2;}
 `;
 
 function CartSvg({ size }: { size: number }) {
@@ -87,12 +79,9 @@ type GridProps = {
   animation: string;
 };
 
-type Props =
-  | ({ variant: "home" | "products" } & GridProps)
-  | { variant: "wishlist"; product: ProductCardProduct; onRemoveWish: () => void; onAdd: () => void };
+type Props = { variant: "home" | "products" } & GridProps;
 
 export default function ProductCard(props: Props) {
-  if (props.variant === "wishlist") return <WishlistCard {...props} />;
   if (props.variant === "products") return <ProductsCard {...props} />;
   return <HomeCard {...props} />;
 }
@@ -207,33 +196,6 @@ function ProductsCard({ product: p, categoryLabel, categoryColor, qty, wished, o
             </button>
           )}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function WishlistCard({ product: p, onRemoveWish, onAdd }: { product: ProductCardProduct; onRemoveWish: () => void; onAdd: () => void }) {
-  return (
-    <div className="up-wish-card">
-      <div style={{ height: "120px", overflow: "hidden", background: isOutOfStock(p) ? "#fff" : "#f0fdf4", position: "relative" }}>
-        {p.imageUrl && p.imageUrl.startsWith("http")
-          ? <img src={cldImg(p.imageUrl, 400)} alt={p.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", ...(isOutOfStock(p) ? OUT_OF_STOCK_IMG_STYLE : {}) }} />
-          : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "40px", ...(isOutOfStock(p) ? OUT_OF_STOCK_IMG_STYLE : {}) }}>🥬</div>
-        }
-        {isOutOfStock(p) && <OutOfStockLabel />}
-        <button onClick={onRemoveWish} title="Remove from wishlist"
-          style={{ position: "absolute", top: "7px", right: "7px", width: "28px", height: "28px", borderRadius: "50%", background: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px", boxShadow: "0 2px 8px rgba(0,0,0,.18)" }}>
-          ❤️
-        </button>
-      </div>
-      <div style={{ padding: "10px 12px" }}>
-        <p style={{ fontSize: "12.5px", fontWeight: 700, color: "#111827", margin: "0 0 4px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</p>
-        {p.quantityLabel && <p style={{ fontSize: "11px", color: "#9ca3af", margin: "0 0 4px" }}>{p.quantityLabel}</p>}
-        <p style={{ fontSize: "14px", fontWeight: 800, color: "#2d8a4e", margin: "0 0 8px" }}>₹{p.price}</p>
-        <button onClick={() => p.stock !== 0 && onAdd()} disabled={p.stock === 0}
-          style={{ width: "100%", padding: "7px", borderRadius: "7px", border: "none", background: p.stock === 0 ? "#f3f4f6" : "#2d8a4e", color: p.stock === 0 ? "#9ca3af" : "#fff", cursor: p.stock === 0 ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 700, fontFamily: "inherit" }}>
-          {p.stock === 0 ? "Out of Stock" : "+ Add to Cart"}
-        </button>
       </div>
     </div>
   );

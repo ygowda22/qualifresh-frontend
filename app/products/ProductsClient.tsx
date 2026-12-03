@@ -5,6 +5,7 @@ import { siteConfig } from "../../src/config/site";
 import { useCart } from "../context/CartContext";
 import { usePerPage, useScrollToGridAfterPageChange } from "../lib/usePerPage";
 import ProductCard, { PRODUCTS_CARD_CSS } from "../components/ProductCard";
+import { mergeCategoryData } from "../lib/categories";
 
 interface Product {
   _id: string; name: string; price: number; slug: string;
@@ -25,26 +26,6 @@ function WhatsAppIconFt({ size = 18 }: { size?: number }) {
 
 function LinkedInGlyph({ size }: { size: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 1 1 0-4.125 2.062 2.062 0 0 1 0 4.125zM7.119 20.452H3.554V9h3.565v11.452z"/></svg>;
-}
-
-function mergeCategoryData(data: any[]): { key: string; label: string; icon: string; color: string }[] {
-  if (!data || !Array.isArray(data) || data.length === 0) return siteConfig.categories;
-  const overrides: Record<string, any> = {};
-  const customs: { key: string; label: string; icon: string; color: string }[] = [];
-  for (const c of data) {
-    if (c.isCustom) {
-      customs.push({ key: c.key, label: c.label, icon: c.icon, color: c.color });
-    } else {
-      overrides[c.key] = { label: c.label, icon: c.icon, color: c.color };
-    }
-  }
-  const base = siteConfig.categories.map(c => {
-    const ov = overrides[c.key];
-    if (!ov) return c;
-    return { ...c, label: ov.label ?? c.label, icon: ov.icon ?? c.icon, color: ov.color ?? c.color };
-  });
-  const extras = customs.filter(c => !base.find((b: any) => b.key === c.key));
-  return [...base, ...extras];
 }
 
 interface ProductsClientProps {

@@ -5,7 +5,8 @@ import { siteConfig } from "../../src/config/site";
 import { saveAndClearCart } from "../lib/cartSync";
 import { useCart } from "../context/CartContext";
 import { qtyText, isWeighed, linePaise, inr2, type ProductUnitInfo } from "../lib/orderItemText";
-import ProductCard, { WISHLIST_CARD_CSS } from "../components/ProductCard";
+import ProductCard, { PRODUCTS_CARD_CSS } from "../components/ProductCard";
+import { mergeCategoryData, type Category } from "../lib/categories";
 
 interface UserData { name: string; email: string; token: string; phone?: string; createdAt?: string; }
 interface OrderItem { name: string; quantity: number; price: number; productId?: string | null; weightKg?: number | null; }
@@ -16,7 +17,7 @@ interface Order {
   orderedAt?: string; // orders entered by the shop for a phone/WhatsApp order: when the customer ordered
 }
 interface Address { id: string; label: string; line1: string; city: string; pincode?: string; }
-interface WishProd { _id: string; name: string; price: number; imageUrl?: string; category: string; quantityLabel?: string; stock?: number; }
+interface WishProd { _id: string; name: string; price: number; imageUrl?: string; category: string; quantityLabel?: string; stock?: number; priceUnit?: string; }
 
 const STATUS_COLORS: Record<string, string> = {
   pending: "#f59e0b", confirmed: "#3b82f6", out_for_delivery: "#8b5cf6",
@@ -69,9 +70,26 @@ export default function UserPage() {
   const [wishPage, setWishPage]       = useState(1);
 
   // Wishlist + cart (cart from global context — no local cart state)
-  const { cart, setCart, addToCart: ctxAddToCart } = useCart();
+  const { cart, setCart, addToCart: ctxAddToCart, removeFromCart } = useCart();
   const [wishlist, setWishlist]     = useState<string[]>([]);
   const [wishProds, setWishProds]   = useState<WishProd[]>([]);
+  // Wishlist cards = the Products page card: same category names/colours, same "ordering off" rule
+  const [wishCats, setWishCats]       = useState<Category[]>(siteConfig.categories);
+  const [cartEnabled, setCartEnabled] = useState(true);
+  const [wishHov, setWishHov]         = useState<string | null>(null);
+
+  useEffect(() => {
+    try { setCartEnabled(localStorage.getItem("qf_cart_enabled") !== "false"); } catch {}
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "qf_cart_enabled") setCartEnabled(localStorage.getItem("qf_cart_enabled") !== "false");
+    };
+    window.addEventListener("storage", onStorage);
+    fetch("/backend/api/categories")
+      .then(r => (r.ok ? r.json() : []))
+      .then(d => setWishCats(mergeCategoryData(d)))
+      .catch(() => { /* built-in names stay */ });
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   useEffect(() => {
     document.title = "My Account – QualiFresh";
@@ -370,7 +388,7 @@ export default function UserPage() {
 
         /* Wishlist grid */
         .up-wish-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem;}
-${WISHLIST_CARD_CSS}
+${PRODUCTS_CARD_CSS}
 
         /* Input focus */
         .up-inp:focus{border-color:#2d8a4e!important;box-shadow:0 0 0 3px rgba(45,138,78,0.1)!important;outline:none;}
@@ -707,10 +725,16 @@ ${WISHLIST_CARD_CSS}
                 ) : (
                   <>
                     <div className="up-wish-grid">
-                      {pagedWish.map(p => (
-                        <ProductCard key={p._id} variant="wishlist" product={p}
-                          onRemoveWish={() => removeFromWishlist(p._id)} onAdd={() => addToCart(p._id)} />
-                      ))}
+                      {pagedWish.map((p, i) => {
+                        const cat = wishCats.find(c => c.key === p.category);
+                        return (
+                          <ProductCard key={p._id} variant="products" product={p}
+                            categoryLabel={cat?.label} categoryColor={cat?.color}
+                            qty={cart[p._id] || 0} wished onToggleWish={() => removeFromWishlist(p._id)}
+                            onAdd={() => addToCart(p._id)} onRemove={() => removeFromCart(p._id)} cartEnabled={cartEnabled}
+                            hovered={wishHov === p._id} onHover={setWishHov} eager={i < 4} animation="" />
+                        );
+                      })}
                     </div>
                     <Pagination total={wishlistProducts.length} page={wishPage} setPage={setWishPage} />
                   </>

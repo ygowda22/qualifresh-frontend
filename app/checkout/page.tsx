@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { siteConfig } from "../../src/config/site";
 import { useDeliverySlots, slotValue, slotOptionText, slotPayload, slotValueText, isSlotError } from "../lib/deliverySlots";
+import { useOrderingEnabled, refreshOrderingEnabled, isOrderingPausedResponse, ORDERING_PAUSED_MESSAGE } from "../lib/storeSettings";
 
 const { delivery: DEL } = siteConfig;
 const PRICES_CHANGED_MSG = "Some prices have changed. Please review your cart.";
@@ -46,6 +47,7 @@ export default function CheckoutPage() {
   const [orderNum, setOrderNum]     = useState("");
   const [done, setDone]             = useState(false);
   const [apiError, setApiError]     = useState("");
+  const orderingEnabled = useOrderingEnabled(); // store ordering switch (server); OFF → paused message, cart kept
 
   useEffect(() => {
     document.title = "Checkout — QualiFresh";
@@ -97,6 +99,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, deliveryAddress: address, city, ...slotPayload(slot, slots), notes, guestName: name, guestEmail: email, guestPhone: phone }),
       });
       const d = await r.json();
+      if (isOrderingPausedResponse(r.status, d)) { setApiError(d.message || ORDERING_PAUSED_MESSAGE); refreshOrderingEnabled(); return; } // cart kept
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setApiError(PRICES_CHANGED_MSG); return; }
       if (isSlotError(d.code)) { recompute(); setApiError(d.message); return; }   // e.g. the date passed overnight: dates refresh
       if (!r.ok) { setApiError(d.message || "Order failed. Please try again."); return; }
@@ -123,6 +126,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, address, city, ...slotPayload(slot, slots), notes, name, email, phone }),
       });
       const d = await r.json();
+      if (isOrderingPausedResponse(r.status, d)) { setApiError(d.message || ORDERING_PAUSED_MESSAGE); refreshOrderingEnabled(); return; } // cart kept
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setApiError(PRICES_CHANGED_MSG); return; }
       if (isSlotError(d.code)) { recompute(); setApiError(d.message); return; }
       if (!r.ok) { setApiError(d.message || "Order failed. Please try again."); return; }
@@ -193,6 +197,13 @@ export default function CheckoutPage() {
                 <WhatsAppIcon size={16} /> Share on WhatsApp
               </a>
             </div>
+          </div>
+        </div>
+      ) : !orderingEnabled ? (
+        <div style={{ maxWidth: "520px", margin: "3rem auto", padding: "0 1.5rem" }}>
+          <div className="ck-card" data-ordering-paused style={{ textAlign: "center" }}>
+            <p style={{ fontSize: "15px", fontWeight: 700, color: "#92400e", marginBottom: "16px" }}>{ORDERING_PAUSED_MESSAGE}</p>
+            <a href="/products" style={{ display: "inline-block", padding: "12px 24px", background: "#2d8a4e", color: "#fff", borderRadius: "9px", textDecoration: "none", fontWeight: 700, fontSize: "14px" }}>Browse products</a>
           </div>
         </div>
       ) : (

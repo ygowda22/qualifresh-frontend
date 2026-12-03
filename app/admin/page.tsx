@@ -12,6 +12,7 @@ import { orderedDay, orderTime } from "./orderedDay";
 const InvoicePreview = lazy(() => import("./invoice/InvoicePreview"));
 import { siteConfig } from "../../src/config/site";
 import { cldImg } from "../lib/img";
+import { useOrderingEnabled, setOrderingEnabledLocal } from "../lib/storeSettings";
 
 const API = "/backend";
 // Primary "+ Add …" header button (Products "+ Add Product", Orders "+ New order"): one style for both.
@@ -191,7 +192,9 @@ export default function AdminPage() {
   const [prodError, setProdError]     = useState<string | null>(null);
 
   // ── Settings state ─────────────────────────────────────────────────────────
-  const [cartEnabled, setCartEnabled]   = useState(true);
+  // Store ordering switch — a server setting for every customer (shared reader, refreshed every 60 s)
+  const cartEnabled = useOrderingEnabled();
+  const [orderingSaving, setOrderingSaving] = useState(false);
   const [farmPhotos, setFarmPhotos]     = useState<FarmPhoto[]>(DEFAULT_FARM_PHOTOS);
   const [showFarmModal, setShowFarmModal] = useState(false);
   const [editingFarm, setEditingFarm]   = useState<FarmPhoto | null>(null);
@@ -329,8 +332,6 @@ export default function AdminPage() {
     const t = localStorage.getItem("qf_admin_token");
     if (t) setToken(t);
     // Load settings from localStorage
-    const cartSetting = localStorage.getItem("qf_cart_enabled");
-    if (cartSetting !== null) setCartEnabled(cartSetting === "true");
     const farmSetting = localStorage.getItem("qf_farm_photos");
     if (farmSetting) { try { setFarmPhotos(JSON.parse(farmSetting)); } catch {} }
     // Also load from API (overrides localStorage when backend is available)
@@ -700,8 +701,27 @@ export default function AdminPage() {
   }
 
   // ── Settings helpers ───────────────────────────────────────────────────────
-  function saveSettings(newCartEnabled: boolean, newFarmPhotos: FarmPhoto[]) {
-    localStorage.setItem("qf_cart_enabled", String(newCartEnabled));
+  // Ordering switch: saved on the server immediately (not by "Save Settings"); reverts if it fails.
+  async function toggleOrdering() {
+    if (orderingSaving) return;
+    const next = !cartEnabled;
+    setOrderingSaving(true);
+    setOrderingEnabledLocal(next);
+    try {
+      const r = await fetch(`${API}/api/store-settings`, { method: "PUT", headers: authHeaders(), body: JSON.stringify({ orderingEnabled: next }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || typeof d.orderingEnabled !== "boolean") throw new Error(d.message || `Save failed (${r.status})`);
+      setOrderingEnabledLocal(d.orderingEnabled);
+      showToast(d.orderingEnabled ? "✓ Ordering is ON for all customers" : "✓ Ordering paused for all customers");
+    } catch (err) {
+      setOrderingEnabledLocal(!next);
+      showToast(`✗ Could not change ordering: ${(err instanceof Error && err.message) || "network error"}`, false);
+    } finally {
+      setOrderingSaving(false);
+    }
+  }
+
+  function saveSettings(newFarmPhotos: FarmPhoto[]) {
     localStorage.setItem("qf_farm_photos", JSON.stringify(newFarmPhotos));
     localStorage.setItem("qf_custom_categories", JSON.stringify(customCategories));
     localStorage.setItem("qf_settings_updated", Date.now().toString());
@@ -1654,11 +1674,11 @@ export default function AdminPage() {
                     <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 800, color: "#111827" }}>Cart & Add to Cart Buttons</h2>
                   </div>
                   <p style={{ margin: 0, fontSize: "13px", color: "#6b7280", lineHeight: 1.7 }}>
-                    When <strong>disabled</strong>, the Cart button, floating cart, and all "Add to Cart" buttons on the storefront are hidden. Users can still browse products. Useful during restocking or maintenance.
+                    When <strong>OFF</strong>, ordering is paused for all customers on every device: no Add to Cart, the cart is hidden and the server refuses new website and WhatsApp orders. Carts are kept. Admin + Add Order still works.
                   </p>
                   <div style={{ marginTop: "10px", display: "flex", alignItems: "center", gap: "8px" }}>
                     <span style={{ fontSize: "12px", padding: "3px 10px", borderRadius: "20px", fontWeight: 700, background: cartEnabled ? "#f0fdf4" : "#fef2f2", color: cartEnabled ? "#16a34a" : "#ef4444" }}>
-                      {cartEnabled ? "✓ Currently visible to users" : "✗ Hidden from users"}
+                      {cartEnabled ? "✓ Customers can order" : "✗ Ordering paused for all customers"}
                     </span>
                   </div>
                 </div>
@@ -1666,13 +1686,13 @@ export default function AdminPage() {
                 {/* Toggle switch */}
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px" }}>
                   <button
-                    onClick={() => setCartEnabled(v => !v)}
+                    onClick={toggleOrdering} disabled={orderingSaving}
                     style={{
-                      width: "64px", height: "34px", borderRadius: "17px", border: "none", cursor: "pointer",
+                      width: "64px", height: "34px", borderRadius: "17px", border: "none", cursor: orderingSaving ? "wait" : "pointer",
                       background: cartEnabled ? "linear-gradient(135deg,#2d8a4e,#16a34a)" : "#d1d5db",
                       position: "relative", transition: "background 0.3s", boxShadow: cartEnabled ? "0 2px 12px rgba(45,138,78,0.4)" : "none",
                     }}
-                    title={cartEnabled ? "Click to hide cart" : "Click to show cart"}
+                    title={cartEnabled ? "Click to pause ordering for all customers" : "Click to let customers order again"}
                   >
                     <span style={{
                       position: "absolute", top: "3px", left: cartEnabled ? "33px" : "3px",
@@ -1867,7 +1887,7 @@ export default function AdminPage() {
 
             {/* Save button */}
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button onClick={() => saveSettings(cartEnabled, farmPhotos)}
+              <button onClick={() => saveSettings(farmPhotos)}
                 style={{ padding: "13px 36px", background: "linear-gradient(135deg,#2d8a4e,#16a34a)", color: "#fff", border: "none", borderRadius: "11px", fontWeight: 800, fontSize: "14.5px", cursor: "pointer", boxShadow: "0 4px 16px rgba(45,138,78,0.35)", display: "flex", alignItems: "center", gap: "8px" }}>
                 💾 Save Settings
               </button>

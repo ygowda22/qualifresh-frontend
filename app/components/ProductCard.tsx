@@ -5,19 +5,18 @@
 //
 // Differences kept on purpose between the two variants:
 //   home     — inline styles + page's .lift class; <h3> name; size label line always rendered;
-//              16px cart icon; ordering off → "Ordering paused"; Out of Stock button when stock === 0.
+//              16px cart icon.
 //   products — .p-card* classes (PRODUCTS_CARD_CSS); <p> name; size label only if set; category falls
-//              back to the raw key; 15px cart icon; ordering off → "WhatsApp Order" link;
-//              Out of Stock button when available === false or stock === 0.
-// The out-of-stock label + image fade is the shared rule from lib/stock for both.
+//              back to the raw key; 15px cart icon.
+// Shared by both: out of stock (stock 0, lib/stock) → red label + image fade + "Out of Stock" button;
+// ordering paused (admin Settings, lib/storeSettings) → the grey "Ordering paused" box, no Add/stepper.
 import type { CSSProperties } from "react";
-import { siteConfig } from "../../src/config/site";
 import { cldImg } from "../lib/img";
 import { isOutOfStock, OutOfStockLabel, OUT_OF_STOCK_IMG_STYLE } from "../lib/stock";
 
 export interface ProductCardProduct {
   _id: string; name: string; price: number; imageUrl?: string; category: string;
-  quantityLabel?: string; available?: boolean; stock?: number; priceUnit?: string;
+  quantityLabel?: string; stock?: number; priceUnit?: string;
 }
 
 /** Card CSS for the "products" variant — each page using it includes this in its <style>. */
@@ -48,6 +47,15 @@ export const PRODUCTS_CARD_CSS = `
         .p-qty-val{font-weight:800;font-size:15px;color:#166534;min-width:24px;text-align:center;}
 `;
 
+/** Ordering paused (admin Settings): grey, not clickable. Same look on every card. */
+function OrderingPaused() {
+  return (
+    <div data-ordering-paused style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "#f9fafb", borderRadius: "8px", border: "1px solid #e5e7eb", fontSize: "12px", color: "#9ca3af", fontWeight: 500 }}>
+      Ordering paused
+    </div>
+  );
+}
+
 function CartSvg({ size }: { size: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -69,6 +77,7 @@ type GridProps = {
   onToggleWish: () => void;
   onAdd: () => void;
   onRemove: () => void;
+  /** store ordering switch: false → "Ordering paused" box instead of Add / stepper */
   cartEnabled: boolean;
   /** this card is hovered (hover state stays in the page, as before) */
   hovered: boolean;
@@ -116,9 +125,7 @@ function HomeCard({ product: p, categoryLabel, categoryColor, qty, wished, onTog
         <p style={{ fontWeight: 800, color: "#1a3c2e", fontSize: "18px", marginBottom: "9px" }}>₹{p.price}{p.priceUnit === "per_kg" && <span style={PER_KG_STYLE}> /kg</span>}</p>
         <div style={{ minHeight: "42px", display: "flex", alignItems: "stretch", marginTop: "auto" }}>
           {!cartEnabled ? (
-            <div style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "#f9fafb", borderRadius: "8px", border: "1px solid #e5e7eb", fontSize: "12px", color: "#9ca3af", fontWeight: 500 }}>
-              Ordering paused
-            </div>
+            <OrderingPaused />
           ) : p.stock === 0 ? (
             <button disabled
               style={{ width: "100%", minHeight: "38px", padding: "6px 8px", fontSize: "13px", background: "#f3f4f6", color: "#9ca3af", border: "none", borderRadius: "8px", cursor: "not-allowed", fontWeight: 700, fontFamily: "inherit" }}>
@@ -145,7 +152,6 @@ function HomeCard({ product: p, categoryLabel, categoryColor, qty, wished, onTog
 }
 
 function ProductsCard({ product: p, categoryLabel, categoryColor, qty, wished, onToggleWish, onAdd, onRemove, cartEnabled, hovered, onHover, eager, animation }: GridProps) {
-  const inStock = p.available !== false && p.stock !== 0;
   const soldOut = isOutOfStock(p);
   return (
     <div className="p-card"
@@ -175,12 +181,8 @@ function ProductsCard({ product: p, categoryLabel, categoryColor, qty, wished, o
         <p className="p-card-price">₹{p.price}{p.priceUnit === "per_kg" && <span style={PER_KG_STYLE}> /kg</span>}</p>
         <div className="p-card-actions">
           {!cartEnabled ? (
-            <a href={`https://wa.me/${siteConfig.whatsapp}?text=${encodeURIComponent(`Hi! I'd like to order: ${p.name} — ₹${p.price}`)}`}
-              target="_blank" rel="noreferrer"
-              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", padding: "7px", background: "#25d366", color: "#fff", borderRadius: "8px", textAlign: "center", textDecoration: "none", fontSize: "12.5px", fontWeight: 700 }}>
-              WhatsApp Order
-            </a>
-          ) : !inStock ? (
+            <OrderingPaused />
+          ) : soldOut ? (
             <button className="p-add-btn" disabled>
               Out of Stock
             </button>

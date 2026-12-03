@@ -7,6 +7,7 @@ import { fetchAndMergeCart, saveAndClearCart, saveCartToBackend } from "../lib/c
 import { useCart } from "../context/CartContext";
 import { cldImg } from "../lib/img";
 import { useDeliverySlots, slotValue, slotOptionText, slotPayload, slotValueText, isSlotError } from "../lib/deliverySlots";
+import { useOrderingEnabled, refreshOrderingEnabled, isOrderingPausedResponse, ORDERING_PAUSED_MESSAGE, ORDERING_PAUSED_BANNER, PAUSED_BANNER_STYLE } from "../lib/storeSettings";
 
 interface Props { activePage?: "about-us" | "our-farms" | "products" | "contact"; }
 interface Product { _id: string; name: string; price: number; slug: string; imageUrl?: string; category: string; quantityLabel?: string; stock?: number; }
@@ -43,7 +44,12 @@ export default function SiteNav({ activePage }: Props) {
   const { cart: rawCart, setCart, addToCart, removeFromCart } = useCart();
   const cart = mounted ? rawCart : {};
   const [showCart, setShowCart] = useState(false);
-  const [cartEnabled, setCartEnabled] = useState(true);
+  // Store ordering switch (server, shared reader). OFF → no Add, cart button / floating cart /
+  // drawer / WhatsApp popup hidden, amber banner. Carts are kept.
+  const cartEnabled = useOrderingEnabled();
+  // A submit answered "ordering paused" (503): keep the drawer or popup that shows the message
+  // open until the customer closes it.
+  const [pausedHit, setPausedHit] = useState<"drawer" | "popup" | null>(null);
 
   // Checkout flow (step 1 = cart, step 2 = form, step 3 = payment, step 4 = confirmed)
   const [cartStep, setCartStep] = useState<1 | 2 | 3 | 4>(1);
@@ -153,7 +159,6 @@ export default function SiteNav({ activePage }: Props) {
       try {
         const u = localStorage.getItem("qf_user");
         setUser(u ? JSON.parse(u) : null);
-        setCartEnabled(localStorage.getItem("qf_cart_enabled") !== "false");
       } catch { /* ignore */ }
     };
     load();
@@ -270,6 +275,17 @@ export default function SiteNav({ activePage }: Props) {
 
   function closeCart() { setShowCart(false); setCartStep(1); setCkError(""); }
 
+  // Ordering turned OFF: close the cart drawer (unless it shows a just-placed order) and the
+  // WhatsApp popup — except while they show the "ordering paused" answer to a submit.
+  useEffect(() => {
+    if (cartEnabled || pausedHit) return;
+    if (cartStep !== 4) closeCart();
+    setWaPopupOpen(false);
+  }, [cartEnabled, pausedHit]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if ((pausedHit === "drawer" && !showCart) || (pausedHit === "popup" && !waPopupOpen)) setPausedHit(null);
+  }, [pausedHit, showCart, waPopupOpen]);
+
   // Delivery dates: recomputed from today (India time) each time a form opens
   const ckDelivery = useDeliverySlots(showCart && (cartStep === 2 || cartStep === 3));
   const waDelivery = useDeliverySlots(waPopupOpen);
@@ -361,6 +377,7 @@ export default function SiteNav({ activePage }: Props) {
         body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, deliveryAddress: identityAddress, city: identityCity, ...slotPayload(ckSlot, ckDelivery.slots), notes: ckNotes, guestName: identityName, guestEmail: identityEmail, guestPhone: identityPhone, userId }),
       });
       const d = await r.json();
+      if (isOrderingPausedResponse(r.status, d)) { setPausedHit("drawer"); setCkError(d.message || ORDERING_PAUSED_MESSAGE); refreshOrderingEnabled(); return; } // cart kept
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setCkError(PRICES_CHANGED_MSG); return; }
       if (isSlotError(d.code)) { ckDelivery.recompute(); setCkError(d.message); setCartStep(2); return; } // date passed: dates refresh
       if (!r.ok) { setCkError(d.message || "Order failed. Please try again."); return; }
@@ -386,6 +403,7 @@ export default function SiteNav({ activePage }: Props) {
         body: JSON.stringify({ items, subtotal: cartTotal, deliveryCharge: deliveryCost, total: grandTotal, address: vals.address, city: vals.city, ...slotPayload(vals.deliverySlot, waDelivery.slots), name: vals.name, email: vals.email, phone: vals.phone, userId: vals.userId }),
       });
       const d = await r.json();
+      if (isOrderingPausedResponse(r.status, d)) { setPausedHit("popup"); setWaError(d.message || ORDERING_PAUSED_MESSAGE); refreshOrderingEnabled(); return; } // cart kept
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setWaError(PRICES_CHANGED_MSG); return; }
       if (isSlotError(d.code)) { waDelivery.recompute(); setWaSlot(""); setWaError(d.message); return; } // pick again
       if (!r.ok) { setWaError(d.message || "Order failed. Please try again."); return; }
@@ -637,6 +655,11 @@ export default function SiteNav({ activePage }: Props) {
         nextjs-portal{display:none!important}
       `}</style>
 
+      {/* ── Ordering paused (admin Settings) — slim banner above the navbar ── */}
+      {mounted && !cartEnabled && (
+        <div data-ordering-paused-banner role="status" style={PAUSED_BANNER_STYLE}>{ORDERING_PAUSED_BANNER}</div>
+      )}
+
       {/* ── Navbar ── */}
       <nav ref={navRef} className="sn-nav">
         <Link href="/" style={{ lineHeight: 0, flexShrink: 0 }} onClick={() => { if (pathname === "/") window.scrollTo({ top: 0, behavior: "smooth" }); }}>
@@ -675,7 +698,11 @@ export default function SiteNav({ activePage }: Props) {
                   <div key={p._id} className="sn-suggestion-item">
                     <span style={{ fontSize: "12.5px", color: "#111827", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
                     <span style={{ fontSize: "12px", color: "#6b7280", flexShrink: 0, margin: "0 8px" }}>₹{p.price}</span>
-                    {p.stock === 0 ? (
+                    {!cartEnabled ? (
+                      <span data-ordering-paused style={{ padding: "3px 10px", borderRadius: "6px", background: "#f3f4f6", color: "#9ca3af", fontWeight: 700, fontSize: "11px", flexShrink: 0, fontFamily: "inherit" }}>
+                        Paused
+                      </span>
+                    ) : p.stock === 0 ? (
                       <span style={{ padding: "3px 10px", borderRadius: "6px", background: "#f3f4f6", color: "#9ca3af", fontWeight: 700, fontSize: "11px", flexShrink: 0, fontFamily: "inherit" }}>
                         Out of Stock
                       </span>
@@ -1192,7 +1219,11 @@ export default function SiteNav({ activePage }: Props) {
                   <div key={p._id} className="sn-suggestion-item">
                     <span style={{ fontSize: "12.5px", color: "#111827", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
                     <span style={{ fontSize: "12px", color: "#6b7280", flexShrink: 0, margin: "0 8px" }}>₹{p.price}</span>
-                    {p.stock === 0 ? (
+                    {!cartEnabled ? (
+                      <span data-ordering-paused style={{ padding: "3px 10px", borderRadius: "6px", background: "#f3f4f6", color: "#9ca3af", fontWeight: 700, fontSize: "11px", flexShrink: 0, fontFamily: "inherit" }}>
+                        Paused
+                      </span>
+                    ) : p.stock === 0 ? (
                       <span style={{ padding: "3px 10px", borderRadius: "6px", background: "#f3f4f6", color: "#9ca3af", fontWeight: 700, fontSize: "11px", flexShrink: 0, fontFamily: "inherit" }}>
                         Out of Stock
                       </span>

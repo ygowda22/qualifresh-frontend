@@ -10,6 +10,7 @@ import TestimonialLightbox from "./components/TestimonialLightbox";
 import { cldImg } from "./lib/img";
 import { usePerPage, useScrollToGridAfterPageChange } from "./lib/usePerPage";
 import ProductCard from "./components/ProductCard";
+import { useOrderingEnabled } from "./lib/storeSettings";
 
 const { delivery: DEL } = siteConfig;
 
@@ -89,7 +90,7 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
   const [page, setPage]                 = useState(1);
   const [hov, setHov]                   = useState<string | null>(null);
   const [catVisible, setCatVisible]     = useState(true);
-  const [cartEnabled, setCartEnabled]   = useState(true);
+  const cartEnabled = useOrderingEnabled(); // store ordering switch (server)
   const [customCats, setCustomCats]     = useState<{ key:string; label:string; image:string; color:string; icon:string }[]>(() => deriveCategoryData(initialCategories).customs);
   const [catOverrides, setCatOverrides] = useState<Record<string, { label?: string; image?: string; color?: string; icon?: string }>>(() => deriveCategoryData(initialCategories).overrides);
   const [storyImg, setStoryImg]         = useState<string>(() => deriveStoryImg(initialFarmPhotos));
@@ -158,9 +159,6 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
       const saved = localStorage.getItem("qf_user");
       if (saved) { const u = JSON.parse(saved); setUser(u); }
     } catch {}
-    // Load store settings
-    const cartSetting = localStorage.getItem("qf_cart_enabled");
-    if (cartSetting !== null) setCartEnabled(cartSetting === "true");
   }, []);
 
   // NOTE: farm-photo story image and categories are now seeded from ISR props
@@ -324,9 +322,7 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
     // Other tabs: storage event fires when admin writes qf_products_updated
     const onStorage = (e: StorageEvent) => {
       if (e.key === "qf_products_updated") refetchProducts();
-      if (e.key === "qf_settings_updated" || e.key === "qf_cart_enabled") {
-        const cartSetting = localStorage.getItem("qf_cart_enabled");
-        if (cartSetting !== null) setCartEnabled(cartSetting === "true");
+      if (e.key === "qf_settings_updated") {
         try { const c = localStorage.getItem("qf_custom_categories"); if (c) setCustomCats(JSON.parse(c)); } catch {}
         try { const ov = localStorage.getItem("qf_category_overrides"); if (ov) setCatOverrides(JSON.parse(ov)); } catch {}
       }
@@ -339,9 +335,6 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
       if (document.visibilityState === "visible") {
         const updated = localStorage.getItem("qf_products_updated");
         if (updated) refetchProducts();
-        // Re-read cart setting in case admin changed it in another tab
-        const cartSetting = localStorage.getItem("qf_cart_enabled");
-        if (cartSetting !== null) setCartEnabled(cartSetting === "true");
       }
     };
     window.addEventListener("storage", onStorage);

@@ -6,10 +6,11 @@ import { useCart } from "../context/CartContext";
 import { usePerPage, useScrollToGridAfterPageChange } from "../lib/usePerPage";
 import ProductCard, { PRODUCTS_CARD_CSS } from "../components/ProductCard";
 import { mergeCategoryData } from "../lib/categories";
+import { useOrderingEnabled } from "../lib/storeSettings";
 
 interface Product {
   _id: string; name: string; price: number; slug: string;
-  imageUrl: string; category: string; quantityLabel?: string; available?: boolean; stock?: number; priceUnit?: string;
+  imageUrl: string; category: string; quantityLabel?: string; stock?: number; priceUnit?: string;
 }
 
 const { delivery: DEL } = siteConfig;
@@ -38,7 +39,7 @@ function ProductsContent({ initialProducts, initialCategories }: ProductsClientP
   const [products, setProducts]   = useState<Product[]>(initialProducts);
   const [loading, setLoading]     = useState(false);
   const { cart, addToCart, removeFromCart } = useCart();
-  const [cartEnabled, setCartEnabled] = useState(true);
+  const cartEnabled = useOrderingEnabled(); // store ordering switch (server)
   const [cat, setCat]             = useState(searchParams.get("cat") || "all");
   const [search, setSearch]       = useState(searchParams.get("q") || "");
   const [searchInput, setSearchInput] = useState(searchParams.get("q") || "");
@@ -72,7 +73,6 @@ function ProductsContent({ initialProducts, initialCategories }: ProductsClientP
   useEffect(() => {
     document.title = "Shop — Fresh Exotic Vegetables | QualiFresh";
     try {
-      setCartEnabled(localStorage.getItem("qf_cart_enabled") !== "false");
       // customCats is already seeded from ISR props above; localStorage is only
       // consulted reactively via the "storage" listener below (admin edits).
       const saved = localStorage.getItem("qf_user");
@@ -87,7 +87,6 @@ function ProductsContent({ initialProducts, initialCategories }: ProductsClientP
       }
     } catch {}
     const onStorage = (e: StorageEvent) => {
-      if (e.key === "qf_cart_enabled") { setCartEnabled(localStorage.getItem("qf_cart_enabled") !== "false"); }
       if (e.key === "qf_wishlist") { try { const wl = localStorage.getItem("qf_wishlist"); setWishlist(wl ? JSON.parse(wl) : []); } catch {} }
       if (e.key === "qf_user") {
         const saved = localStorage.getItem("qf_user");
@@ -220,7 +219,7 @@ function ProductsContent({ initialProducts, initialCategories }: ProductsClientP
   const filtered = products.filter(p => {
     const matchCat  = cat === "all" || p.category === cat;
     const matchSearch = !search || p.name.toLowerCase().includes(search.toLowerCase());
-    return matchCat && matchSearch && p.available !== false;
+    return matchCat && matchSearch;
   });
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const safePage   = Math.min(page, totalPages);

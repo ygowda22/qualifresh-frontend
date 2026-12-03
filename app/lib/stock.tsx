@@ -4,10 +4,10 @@
 // This only decides the label and the fade; each page's Add to Cart button keeps its own logic.
 import type { CSSProperties } from "react";
 
-/** Out of stock = stock is 0 (or the product is marked unavailable). Same products the
- *  cards' Add to Cart buttons already treat as out of stock. */
-export function isOutOfStock(p: { stock?: number | null; available?: boolean }): boolean {
-  return p.available === false || p.stock === 0;
+/** Out of stock = stock is 0. Same products the cards' Add to Cart buttons treat as out of stock
+ *  (and the server refuses at checkout). */
+export function isOutOfStock(p: { stock?: number | null }): boolean {
+  return p.stock === 0;
 }
 
 /** Faded product image (image only — not the label or the wishlist heart). */

@@ -4,9 +4,8 @@ import { useRouter, usePathname } from "next/navigation";
 import { siteConfig } from "../../src/config/site";
 import { saveAndClearCart } from "../lib/cartSync";
 import { useCart } from "../context/CartContext";
-import { cldImg } from "../lib/img";
 import { qtyText, isWeighed, linePaise, inr2, type ProductUnitInfo } from "../lib/orderItemText";
-import { isOutOfStock, OutOfStockLabel, OUT_OF_STOCK_IMG_STYLE } from "../lib/stock";
+import ProductCard, { WISHLIST_CARD_CSS } from "../components/ProductCard";
 
 interface UserData { name: string; email: string; token: string; phone?: string; createdAt?: string; }
 interface OrderItem { name: string; quantity: number; price: number; productId?: string | null; weightKg?: number | null; }
@@ -371,8 +370,7 @@ export default function UserPage() {
 
         /* Wishlist grid */
         .up-wish-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem;}
-        .up-wish-card{border:1.5px solid #e9ede4;border-radius:13px;overflow:hidden;transition:box-shadow .2s,border-color .2s;background:#fff;}
-        .up-wish-card:hover{box-shadow:0 6px 24px rgba(0,0,0,.1);border-color:#b6d6c2;}
+${WISHLIST_CARD_CSS}
 
         /* Input focus */
         .up-inp:focus{border-color:#2d8a4e!important;box-shadow:0 0 0 3px rgba(45,138,78,0.1)!important;outline:none;}
@@ -710,28 +708,8 @@ export default function UserPage() {
                   <>
                     <div className="up-wish-grid">
                       {pagedWish.map(p => (
-                        <div key={p._id} className="up-wish-card">
-                          <div style={{ height: "120px", overflow: "hidden", background: isOutOfStock(p) ? "#fff" : "#f0fdf4", position: "relative" }}>
-                            {p.imageUrl && p.imageUrl.startsWith("http")
-                              ? <img src={cldImg(p.imageUrl, 400)} alt={p.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", ...(isOutOfStock(p) ? OUT_OF_STOCK_IMG_STYLE : {}) }} />
-                              : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "40px", ...(isOutOfStock(p) ? OUT_OF_STOCK_IMG_STYLE : {}) }}>🥬</div>
-                            }
-                            {isOutOfStock(p) && <OutOfStockLabel />}
-                            <button onClick={() => removeFromWishlist(p._id)} title="Remove from wishlist"
-                              style={{ position: "absolute", top: "7px", right: "7px", width: "28px", height: "28px", borderRadius: "50%", background: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px", boxShadow: "0 2px 8px rgba(0,0,0,.18)" }}>
-                              ❤️
-                            </button>
-                          </div>
-                          <div style={{ padding: "10px 12px" }}>
-                            <p style={{ fontSize: "12.5px", fontWeight: 700, color: "#111827", margin: "0 0 4px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</p>
-                            {p.quantityLabel && <p style={{ fontSize: "11px", color: "#9ca3af", margin: "0 0 4px" }}>{p.quantityLabel}</p>}
-                            <p style={{ fontSize: "14px", fontWeight: 800, color: "#2d8a4e", margin: "0 0 8px" }}>₹{p.price}</p>
-                            <button onClick={() => p.stock !== 0 && addToCart(p._id)} disabled={p.stock === 0}
-                              style={{ width: "100%", padding: "7px", borderRadius: "7px", border: "none", background: p.stock === 0 ? "#f3f4f6" : "#2d8a4e", color: p.stock === 0 ? "#9ca3af" : "#fff", cursor: p.stock === 0 ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 700, fontFamily: "inherit" }}>
-                              {p.stock === 0 ? "Out of Stock" : "+ Add to Cart"}
-                            </button>
-                          </div>
-                        </div>
+                        <ProductCard key={p._id} variant="wishlist" product={p}
+                          onRemoveWish={() => removeFromWishlist(p._id)} onAdd={() => addToCart(p._id)} />
                       ))}
                     </div>
                     <Pagination total={wishlistProducts.length} page={wishPage} setPage={setWishPage} />

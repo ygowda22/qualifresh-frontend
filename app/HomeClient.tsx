@@ -9,7 +9,7 @@ import { useCart } from "./context/CartContext";
 import TestimonialLightbox from "./components/TestimonialLightbox";
 import { cldImg } from "./lib/img";
 import { usePerPage, useScrollToGridAfterPageChange } from "./lib/usePerPage";
-import { isOutOfStock, OutOfStockLabel, OUT_OF_STOCK_IMG_STYLE } from "./lib/stock";
+import ProductCard from "./components/ProductCard";
 
 const { delivery: DEL } = siteConfig;
 
@@ -960,64 +960,14 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
             </div>
           ) : (
             <div ref={productGridRef} className="prod-grid" key={`${page}|${cat}|${search}`} style={{ display: "grid" }}>
-              {paginated.map((p, i) => {
-                const qty = cart[p._id] || 0;
-                const soldOut = isOutOfStock(p);
-                return (
-                  <div key={p._id} className="lift"
-                    style={{ background: "#fff", borderRadius: "13px", border: "1px solid #e9ede4", overflow: "hidden", boxShadow: "0 2px 8px rgba(0,0,0,.05)", animation: `fadeUp .4s ${(i % PER_PAGE) * 0.03}s both`, display: "flex", flexDirection: "column" }}
-                    onMouseEnter={() => setHov(p._id)} onMouseLeave={() => setHov(null)}>
-                    <div className="prod-img" style={{ aspectRatio: "4/3", overflow: "hidden", position: "relative", flexShrink: 0 }}>
-                      {p.imageUrl && p.imageUrl.startsWith("http") ? (
-                        <img src={cldImg(p.imageUrl, 480)} alt={p.name} loading={i % PER_PAGE < 4 ? undefined : "lazy"}
-                          style={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform .45s", transform: hov === p._id ? "scale(1.08)" : "scale(1)", ...(soldOut ? OUT_OF_STOCK_IMG_STYLE : {}) }} />
-                      ) : (
-                        <div style={{ width: "100%", height: "100%", background: "linear-gradient(135deg,#f0fdf4,#dcfce7)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "52px", ...(soldOut ? OUT_OF_STOCK_IMG_STYLE : {}) }}>🥬</div>
-                      )}
-                      <div style={{ position: "absolute", inset: 0, background: "linear-gradient(0deg,rgba(0,0,0,.2) 0%,transparent 55%)" }} />
-                      {soldOut && <OutOfStockLabel />}
-                      <button onClick={(e) => { e.stopPropagation(); toggleWishlist(p._id); }}
-                        title={wishlist.includes(p._id) ? "Remove from wishlist" : "Add to wishlist"}
-                        style={{ position: "absolute", top: "8px", right: "8px", background: "rgba(255,255,255,0.92)", border: "none", borderRadius: "50%", width: "30px", height: "30px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: "16px", boxShadow: "0 1px 4px rgba(0,0,0,.15)", transition: "transform .15s", padding: 0 }}
-                        onMouseEnter={e => (e.currentTarget.style.transform = "scale(1.15)")}
-                        onMouseLeave={e => (e.currentTarget.style.transform = "scale(1)")}>
-                        {wishlist.includes(p._id) ? "❤️" : "🤍"}
-                      </button>
-                    </div>
-                    <div style={{ padding: "0.85rem 0.95rem", display: "flex", flexDirection: "column", flex: 1 }}>
-                      <span style={{ fontSize: "10px", color: allCatColor[p.category] || "#6b7280", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.7px" }}>{allCatLabel[p.category]}</span>
-                      <h3 className="prod-name" style={{ margin: "4px 0 3px", fontSize: "13.5px", fontWeight: 700, color: "#111827", lineHeight: 1.3, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" as const }}>{p.name}</h3>
-                      <p style={{ fontSize: "11.5px", color: "#9ca3af", marginBottom: "9px" }}>{p.quantityLabel}</p>
-                      <p style={{ fontWeight: 800, color: "#1a3c2e", fontSize: "18px", marginBottom: "9px" }}>₹{p.price}{p.priceUnit === "per_kg" && <span style={{ fontSize: "10px", fontWeight: 400, color: "#9ca3af" }}> /kg</span>}</p>
-                      <div style={{ minHeight: "42px", display: "flex", alignItems: "stretch", marginTop: "auto" }}>
-                        {!cartEnabled ? (
-                          <div style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "#f9fafb", borderRadius: "8px", border: "1px solid #e5e7eb", fontSize: "12px", color: "#9ca3af", fontWeight: 500 }}>
-                            Ordering paused
-                          </div>
-                        ) : p.stock === 0 ? (
-                          <button disabled
-                            style={{ width: "100%", minHeight: "38px", padding: "6px 8px", fontSize: "13px", background: "#f3f4f6", color: "#9ca3af", border: "none", borderRadius: "8px", cursor: "not-allowed", fontWeight: 700, fontFamily: "inherit" }}>
-                            Out of Stock
-                          </button>
-                        ) : qty > 0 ? (
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "#f0fdf4", borderRadius: "8px", padding: "0 8px", border: "1.5px solid #86efac", width: "100%" }}>
-                            <button onClick={() => remove(p._id)}
-                              style={{ background: "#2d8a4e", color: "#fff", border: "none", borderRadius: "6px", width: "28px", height: "28px", cursor: "pointer", fontSize: "16px", fontWeight: 800, flexShrink: 0 }}>−</button>
-                            <span style={{ fontWeight: 800, color: "#166534", fontSize: "15px" }}>{qty}</span>
-                            <button onClick={() => add(p._id)}
-                              style={{ background: "#2d8a4e", color: "#fff", border: "none", borderRadius: "6px", width: "28px", height: "28px", cursor: "pointer", fontSize: "16px", fontWeight: 800, flexShrink: 0 }}>+</button>
-                          </div>
-                        ) : (
-                          <button onClick={() => add(p._id)}
-                            style={{ width: "100%", minHeight: "38px", padding: "6px 8px", fontSize: "13px", background: "#2d8a4e", color: "#fff", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: 700, fontFamily: "inherit", transition: "background .2s", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}>
-                            <CartSvg /> Add to Cart
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+              {paginated.map((p, i) => (
+                <ProductCard key={p._id} variant="home" product={p}
+                  categoryLabel={allCatLabel[p.category]} categoryColor={allCatColor[p.category]}
+                  qty={cart[p._id] || 0} wished={wishlist.includes(p._id)} onToggleWish={() => toggleWishlist(p._id)}
+                  onAdd={() => add(p._id)} onRemove={() => remove(p._id)} cartEnabled={cartEnabled}
+                  hovered={hov === p._id} onHover={setHov}
+                  eager={i % PER_PAGE < 4} animation={`fadeUp .4s ${(i % PER_PAGE) * 0.03}s both`} />
+              ))}
             </div>
           )}
 

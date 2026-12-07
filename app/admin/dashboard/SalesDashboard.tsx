@@ -207,8 +207,9 @@ export default function SalesDashboard({ apiBase, token, onUnauthorized, statusC
         .qfd-21{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px}
         .qfd-field{padding:7px 10px;border-radius:9px;border:1.5px solid #e5e7eb;font-size:13.5px;background:#fff;color:#111827;min-width:0;box-sizing:border-box}
         .qfd-scroll{scrollbar-width:thin}
+        .qfd-chips{flex:1 1 0;min-height:64px;overflow-y:auto;align-content:flex-start}
         @media (max-width:1180px){.qfd-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.qfd-21{grid-template-columns:minmax(0,1fr)}}
-        @media (max-width:760px){.qfd-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.qfd-2{grid-template-columns:minmax(0,1fr)}}
+        @media (max-width:760px){.qfd-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.qfd-2{grid-template-columns:minmax(0,1fr)}.qfd-chips{flex:none;max-height:180px}}
         @media (max-width:760px),(pointer:coarse){.qfd-field{font-size:16px}}
       `}</style>
 
@@ -402,27 +403,54 @@ export default function SalesDashboard({ apiBase, token, onUnauthorized, statusC
             </div>
             <div style={{ ...CARD, display: "flex", flexDirection: "column" }}>
                 <h3 style={H3}>First-time vs repeat customers</h3>
-                <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center" }}>
                 {(() => {
                   const n = d.newVsReturning.new, r = d.newVsReturning.returning, tot = n.customers + r.customers;
                   if (!tot) return <p style={{ color: INK3, fontSize: 13, margin: 0 }}>No customers in this period</p>;
+                  const rev = n.revenue + r.revenue;
+                  const avg = (v: Side) => (v.customers ? inr(Math.round(v.revenue / v.customers)) : "—");
+                  const firstTimers = d.customers.filter(c => c.isNew); // ignores the customer filter, like the list on the left
+                  const stat = (label: string, value: React.ReactNode) => (
+                    <div style={{ display: "flex", gap: 8, justifyContent: "space-between", fontSize: 12.5, padding: "5px 0", borderTop: "1px solid #f1f5f9" }}>
+                      <span style={{ color: INK2 }}>{label}</span><span className="notranslate" translate="no" style={{ color: INK, fontWeight: 700, textAlign: "right" }}>{value}</span>
+                    </div>
+                  );
                   return (
                     <>
-                      <div style={{ display: "flex", height: 14, gap: 2, marginBottom: 12 }} aria-hidden>
+                      <div style={{ display: "flex", height: 14, gap: 2, marginBottom: 8 }} aria-hidden>
                         {r.customers > 0 && <div style={{ flex: r.customers, background: QTY, borderRadius: n.customers ? "4px 0 0 4px" : 4 }} />}
                         {n.customers > 0 && <div style={{ flex: n.customers, background: QTY_SOFT, borderRadius: r.customers ? "0 4px 4px 0" : 4 }} />}
                       </div>
                       {([["Repeat customers", r, QTY, "repeat"], ["First-time customers", n, QTY_SOFT, "new"]] as [string, Side, string, string][]).map(([label, v, color, kp]) => (
-                        <button key={label} type="button" onClick={() => setKpiOpen(kp)} style={{ display: "flex", alignItems: "center", gap: "2px 8px", width: "100%", border: "none", background: "none", padding: "6px 0", cursor: "pointer", font: "inherit", textAlign: "left", flexWrap: "wrap" }}>
+                        <button key={label} type="button" onClick={() => setKpiOpen(kp)} style={{ display: "flex", alignItems: "center", gap: "2px 8px", width: "100%", border: "none", background: "none", padding: "4px 0", cursor: "pointer", font: "inherit", textAlign: "left", flexWrap: "wrap" }}>
                           <span style={{ width: 10, height: 10, borderRadius: 3, background: color, flexShrink: 0 }} />
                           <span style={{ flex: 1, fontSize: 13, color: INK, minWidth: 150 }}>{label}: <b>{v.customers}</b> ({Math.round((v.customers / tot) * 100)}%)</span>
                           <span style={{ fontSize: 12.5, color: INK2 }}>{v.orders} orders · {inr(v.revenue)}</span>
                         </button>
                       ))}
+                      <div style={{ marginTop: 8 }}>
+                        {stat("Revenue from repeat customers", rev > 0 ? `${Math.round((r.revenue / rev) * 100)}%` : "—")}
+                        {stat("Orders per repeat customer", r.customers ? (r.orders / r.customers).toFixed(1) : "—")}
+                        {stat("Avg spend per customer", <>repeat {avg(r)} · first-time {avg(n)}</>)}
+                      </div>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: INK2, margin: "10px 0 6px" }}>
+                        First-time customers this period <span style={{ fontWeight: 500, color: INK3 }}>· {firstTimers.length} · tap to filter</span>
+                      </div>
+                      {/* takes the rest of the card's height (scrolls if longer); same height as the list on the left */}
+                      <div className="qfd-chips qfd-scroll">
+                        {firstTimers.length === 0 ? <span style={{ fontSize: 12.5, color: INK3 }}>None in this period.</span>
+                          : firstTimers.map(c => {
+                            const on = f.customer?.key === c.key;
+                            return (
+                              <button key={c.key} type="button" onClick={() => toggleCustomer(c.key, c.name)} aria-pressed={on} title={`${c.name} · ${c.city} · ${inr(c.revenue)}`}
+                                style={{ border: `1.5px solid ${on ? INK : "#e5e7eb"}`, background: on ? "#f3f4f6" : "#fff", borderRadius: 999, padding: "4px 10px", fontSize: 12.5, fontWeight: on ? 700 : 500, color: INK, cursor: "pointer", margin: "0 6px 6px 0", maxWidth: "100%", overflowWrap: "anywhere", textAlign: "left" }}>
+                                {c.name} <span className="notranslate" translate="no" style={{ color: INK3, fontWeight: 500 }}>{inr(c.revenue)}</span>
+                              </button>
+                            );
+                          })}
+                      </div>
                     </>
                   );
                 })()}
-                </div>
             </div>
           </div>
           {/* Row 2: win-back, full width (one small line when empty) */}

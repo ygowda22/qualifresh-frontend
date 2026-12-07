@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { buildInvoice, type InvoiceModel, type InvoiceOrder, type InvoiceProduct, type QrMatrix } from "./model";
 import InvoiceHtml from "./InvoiceHtml";
+import { DIALOG_CSS } from "../AdminDialog";
 
 type SaveFilePicker = (o: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) =>
   Promise<{ createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> }>;
@@ -133,32 +134,27 @@ export default function InvoicePreview({ order, products, onClose }: { order: In
   );
 
   return (
-    <div className="ip-root" role="presentation">
-      <style>{`
-        .ip-root{position:fixed;inset:0;z-index:600}
-        .ip-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.5)}
-        .ip-panel{position:absolute;top:4vh;bottom:4vh;left:50%;transform:translateX(-50%);width:min(980px,94vw);background:#fff;border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25)}
-        .ip-head{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid #f1f5f9}
+    <div className="ip-root adm-root" role="presentation">
+      <style>{DIALOG_CSS + `
         .ip-bar{display:flex;flex-wrap:wrap;gap:8px;padding:10px 18px;border-bottom:1px solid #f1f5f9}
         .ip-body{flex:1;min-height:0;background:#f1f5f9;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
         .ip-btn{padding:8px 14px;border-radius:8px;border:1px solid #d1d5db;background:#fff;color:#111827;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap}
         .ip-btn.primary{background:#2d8a4e;border-color:#2d8a4e;color:#fff}
         .ip-btn:disabled{opacity:.5;cursor:not-allowed}
-        .ip-btn:focus-visible,.ip-x:focus-visible{outline:2px solid #2d8a4e;outline-offset:2px}
-        .ip-x{margin-left:auto;background:none;border:none;font-size:20px;color:#6b7280;cursor:pointer;width:36px;height:36px;border-radius:8px}
+        .ip-btn:focus-visible{outline:2px solid #2d8a4e;outline-offset:2px}
         @media(max-width:1023px),(pointer:coarse){
-          .ip-panel{top:0;bottom:0;left:0;right:0;transform:none;width:100vw;border-radius:0}
           .ip-btn{min-height:44px;font-size:15px;flex:1 1 auto}
-          .ip-x{width:44px;height:44px}
         }
       `}</style>
-      <div className="ip-backdrop" onClick={close} />
-      <div ref={panelRef} className="ip-panel" role="dialog" aria-modal="true" aria-labelledby="ip-title" onKeyDown={onTab}>
-        <div className="ip-head">
-          <h2 id="ip-title" ref={titleRef} tabIndex={-1} style={{ margin: 0, fontSize: "17px", fontWeight: 800, color: "#111827", outline: "none" }}>
+      <div className="ip-backdrop adm-backdrop" onClick={close} />
+      {/* shared admin popup frame at the invoice's own size: 980px wide, 90% of the screen high */}
+      <div ref={panelRef} className="ip-panel adm-panel" role="dialog" aria-modal="true" aria-labelledby="ip-title" onKeyDown={onTab}
+        style={{ "--adm-w": "min(980px, 94vw)", "--adm-h": "90vh" } as React.CSSProperties}>
+        <div className="ip-head adm-head">
+          <h2 id="ip-title" ref={titleRef} tabIndex={-1} className="adm-title" style={{ flex: 1, minWidth: 0 }}>
             Invoice preview <span style={{ color: "#2d8a4e" }}>{order.orderNumber}</span>
           </h2>
-          <button type="button" className="ip-x" onClick={close} aria-label="Close invoice preview">✕</button>
+          <button type="button" className="ip-x adm-x" onClick={close} aria-label="Close invoice preview">✕</button>
         </div>
         <div className="ip-bar">
           {env.canSaveAs && btn("💾 Save as…", saveAs, "Save invoice as…", true)}

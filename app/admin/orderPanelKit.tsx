@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { siteConfig } from "../../src/config/site";
 import { cldImg } from "../lib/img";
+import { DIALOG_CSS } from "./AdminDialog";
 
 const { delivery: DEL } = siteConfig;
 export const MAX_QTY = 999;
@@ -31,13 +32,9 @@ export function weightError(v: string) {
 
 export interface CatalogueProduct { _id: string; name: string; slug: string; price: number; imageUrl?: string; quantityLabel?: string; unit?: string; priceUnit?: string; stock?: number; isActive?: boolean; }
 
-export const ORDER_PANEL_CSS = `
-        .oe-root{position:fixed;inset:0;z-index:600}
-        .oe-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.45)}
-        .oe-panel{position:absolute;right:0;top:0;bottom:0;width:min(560px,100vw);background:#fff;display:flex;flex-direction:column;box-shadow:-6px 0 40px rgba(0,0,0,.18);outline:none;overscroll-behavior:contain}
-        .oe-head{padding:16px 18px 12px;border-bottom:1px solid #f1f5f9;display:flex;gap:10px;align-items:flex-start}
-        .oe-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:12px 18px}
-        .oe-foot{border-top:1px solid #e5e7eb;padding:12px 18px calc(12px + env(safe-area-inset-bottom));background:#fff}
+// Frame (backdrop, wide centred popup, header, scrolling body, fixed footer, full-screen on phones) =
+// the shared admin popup: DIALOG_CSS + the adm-* classes. Below: only the form inside.
+export const ORDER_PANEL_CSS = DIALOG_CSS + `
         .oe-line{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:12px 0;border-bottom:1px solid #f1f5f9}
         .oe-ctrls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
         .oe-input{padding:7px 10px;border-radius:8px;border:1.5px solid #e5e7eb;font-size:13px;background:#fff;color:#111827;font-family:inherit;min-width:0}
@@ -46,7 +43,6 @@ export const ORDER_PANEL_CSS = `
         .oe-step{width:34px;height:34px;border-radius:8px;border:1.5px solid #e5e7eb;background:#fff;color:#111827;font-size:17px;font-weight:700;cursor:pointer;line-height:1}
         .oe-btn{padding:9px 16px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;border:none;font-family:inherit;white-space:nowrap}
         .oe-btn:disabled{cursor:not-allowed;opacity:.55}
-        .oe-x{background:none;border:none;font-size:20px;color:#6b7280;cursor:pointer;width:36px;height:36px;border-radius:8px;flex-shrink:0}
         .oe-result{display:flex;width:100%;gap:10px;align-items:center;padding:8px;border:none;background:#fff;border-radius:8px;cursor:pointer;text-align:left;font-family:inherit}
         .oe-result:hover{background:#f0fdf4}
         .oe-tag{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:6px;white-space:nowrap}
@@ -70,7 +66,6 @@ export const ORDER_PANEL_CSS = `
           .oe-chip{min-height:44px;font-size:14px}
         }
         @media(max-width:1023px){
-          .oe-panel{width:100vw;left:0;box-shadow:none}
           .oe-input{font-size:16px}
           .oe-step{width:44px;height:44px}
           .oe-btn{min-height:44px;font-size:15px}

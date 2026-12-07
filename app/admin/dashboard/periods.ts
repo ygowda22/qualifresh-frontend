@@ -25,7 +25,7 @@ export interface DashFilters {
   category: { key: string; label: string } | null;
   day: { from: string; to: string } | null; // one bar of the revenue chart: a day, or a week
   status: string | null;
-  customer: { key: string; name: string } | null;
+  customer: { key: string; name: string; nameEnglish?: string } | null;
 }
 export const DEFAULT_FILTERS: DashFilters = { preset: "last30", from: "", to: "", city: "all", product: null, category: null, day: null, status: null, customer: null };
 
@@ -98,12 +98,12 @@ export function agoText(iso: string | null, now: number): string {
 export interface Range { from: string; to: string; days: number }
 export interface Change { value: number; previous: number; changePct: number | null }
 export interface ProductRow { id: string; name: string; category: string; quantity: number; weighedKg: number; revenue: number; orders: number; isProduct: boolean; unit: string; qtyText: string; sharePct: number }
-export interface CustomerSummary { key: string; name: string; city: string; oneOff?: boolean }
+export interface CustomerSummary { key: string; name: string; nameEnglish?: string; city: string; oneOff?: boolean } // name = as typed; nameEnglish = admin display
 export interface PeriodCustomer extends CustomerSummary { orders: number; revenue: number; isNew: boolean; firstOrder: string | null; ordersEver: number; lastOrder?: string | null }
 export interface WinBackRow extends CustomerSummary { orders: number; lastOrder: string; daysSince: number; spent: number; usual: string[]; nudgeText: string | null; nudgeUrl: string | null }
 export interface PackingRow { id: string; name: string; quantity: number; weighedKg: number; orders: number; isProduct: boolean; unit: string; qtyText: string }
 export interface Packing { date: string; label: string; isToday: boolean; orders: number; rows: PackingRow[] }
-export interface OrderRowData { id: string; orderNumber: string; date: string; customer: string; customerKey: string; city: string; status: string; amount: number; items: number; deliveryDay?: string; deliveryDate?: string; deliverySlot?: string }
+export interface OrderRowData { id: string; orderNumber: string; date: string; customer: string; customerEnglish?: string; customerKey: string; city: string; status: string; amount: number; items: number; deliveryDay?: string; deliveryDate?: string; deliverySlot?: string }
 export interface Side { customers: number; orders: number; revenue: number }
 export interface CategoryRow { key: string; label: string; revenue: number }
 export interface Insight { kind: string; text: string; productId?: string; productName?: string }
@@ -126,6 +126,8 @@ export interface CustomerCardData extends CustomerSummary {
   period: { from: string; to: string; orders: number; spent: number; avg: number };
   items: { id: string; name: string; quantity: number; unit: string; qtyText: string; amount: number; times: number }[];
   orders: OrderRowData[]; nudgeUrl: string | null;
+  nameCorrection?: { by: string; at: string } | null; // admin's English-name correction
+  nameOrderId?: string | null;                         // the order the correction is saved through (null: no mobile)
 }
 /** The message of a failed fetch, for display. */
 export const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message) || fallback;

@@ -4,6 +4,7 @@ import Pagination from "./Pagination";
 import OrderEditPanel, { type EditableOrder } from "./OrderEditPanel";
 import NewOrderPanel from "./NewOrderPanel";
 import AdminActionButton from "./AdminActionButton";
+import CustomerName from "./CustomerName";
 import { listText, isWeighed, type ProductUnitInfo } from "../lib/orderItemText";
 import { englishSlotLabel, loadDeliveryConfig, FALLBACK_DELIVERY_CONFIG, type DeliveryConfig } from "../lib/deliverySlots";
 import { orderedParts, deliveryParts, deliveryFilterOptions, matchesDelivery } from "./deliveryFilter";
@@ -1013,7 +1014,8 @@ export default function AdminPage() {
     const matchStatus = orderFilter === "all" || o.status === orderFilter;
     const matchSearch = !orderSearch || o.orderNumber?.toLowerCase().includes(orderSearch.toLowerCase()) ||
       o.guestName?.toLowerCase().includes(orderSearch.toLowerCase()) ||
-      o.user?.name?.toLowerCase().includes(orderSearch.toLowerCase());
+      o.user?.name?.toLowerCase().includes(orderSearch.toLowerCase()) ||
+      o.nameEnglish?.toLowerCase().includes(orderSearch.toLowerCase()); // English name (admin display)
     return matchStatus && matchSearch && matchesDelivery(o, deliveryFilter, deliveryCfg);
   });
   const deliveryOpts = deliveryNow === null ? null : deliveryFilterOptions(orders, deliveryCfg, new Date(deliveryNow), deliveryFilter);
@@ -1163,7 +1165,7 @@ export default function AdminPage() {
         {tab === "dashboard" && (
           <SalesDashboard apiBase={API} token={token} onUnauthorized={logout}
             statusColors={STATUS_COLORS} statusLabels={STATUS_LABELS} onOpenSettings={() => setTab("settings")}
-            onOpenOrder={openOrderFromDashboard} />
+            onOpenOrder={openOrderFromDashboard} onNameSaved={() => { loadOrders(); loadUsers(); }} />
         )}
 
         {/* ── ORDERS ── */}
@@ -1235,7 +1237,7 @@ export default function AdminPage() {
                       </td>
                       <td style={{ padding: "12px 14px", overflowWrap: "anywhere" }}>
                         <div className="customer-info">
-                          <div style={{ fontWeight: 600, color: "#111827" }}>{o.guestName || o.user?.name || "Guest"}</div>
+                          <div style={{ fontWeight: 600, color: "#111827" }}><CustomerName name={o.guestName || o.user?.name || "Guest"} english={o.nameEnglish} /></div>
                           <div style={{ fontSize: "11px", color: "#9ca3af" }}>Phone: {o.guestPhone || o.user?.phone || ""}</div>
                           {o.deliveryAddress && (
                             <div style={{ fontSize: "11px", color: "#9ca3af" }}>Address: {o.deliveryAddress}{o.city ? `, ${o.city}` : ""}</div>
@@ -1304,7 +1306,7 @@ export default function AdminPage() {
                     </div>
 
                     <div style={{ marginTop: "10px", fontSize: "12.5px", overflowWrap: "anywhere" }}>
-                      <div style={{ fontWeight: 600, color: "#111827" }}>{o.guestName || o.user?.name || "Guest"}</div>
+                      <div style={{ fontWeight: 600, color: "#111827" }}><CustomerName name={o.guestName || o.user?.name || "Guest"} english={o.nameEnglish} /></div>
                       <div style={{ color: "#6b7280" }}>{[o.guestPhone || o.user?.phone, o.city].filter(Boolean).join(" · ")}</div>
                       {o.deliveryAddress && <div style={{ color: "#9ca3af", fontSize: "11.5px", marginTop: "2px" }}>{o.deliveryAddress}</div>}
                       <span className={`order-type-badge ${o.source === "whatsapp" ? "whatsapp" : o.source === "phone" ? "phone" : "email"}`}>
@@ -1496,7 +1498,7 @@ export default function AdminPage() {
                       <td style={{ padding: "12px 14px" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                           <div style={{ width: "34px", height: "34px", borderRadius: "50%", background: "#f0fdf4", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: "13px", color: "#2d8a4e", flexShrink: 0 }}>{u.name?.charAt(0)?.toUpperCase()}</div>
-                          <span style={{ fontWeight: 600, color: "#111827" }}>{u.name}</span>
+                          <span style={{ fontWeight: 600, color: "#111827" }}><CustomerName name={u.name} english={u.nameEnglish} /></span>
                         </div>
                       </td>
                       <td style={{ padding: "12px 14px", color: "#374151" }}>{u.email}</td>
@@ -2163,7 +2165,8 @@ export default function AdminPage() {
       {/* ── Edit order panel ── */}
       {editingOrder && token && (
         <OrderEditPanel order={editingOrder} products={products} deliveryLabel={slotLabel(editingOrder.deliverySlot || "")} deliveryCfg={deliveryCfg} token={token}
-          onClose={closeEditOrder} onSaved={onOrderEdited} onPartialSave={replaceOrder} onReload={() => reloadOrderForEdit(editingOrder._id)} onUnauthorized={() => { setEditingOrder(null); logout(); }} />
+          onClose={closeEditOrder} onSaved={onOrderEdited} onPartialSave={replaceOrder} onReload={() => reloadOrderForEdit(editingOrder._id)} onUnauthorized={() => { setEditingOrder(null); logout(); }}
+          onNameSaved={() => { loadOrders(); loadUsers(); }} />
       )}
 
       {newOrderOpen && token && (

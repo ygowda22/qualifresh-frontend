@@ -5,9 +5,12 @@ import { useEffect, useState } from "react";
 import { Sheet, OrderRows } from "./KpiOrders";
 import { inr, dayText, rangeText, errorText, type CustomerCardData } from "./periods";
 import { INK, INK3 } from "./charts";
+import CustomerName, { nameText } from "../CustomerName";
+import EnglishNameField from "../EnglishNameField";
 
-export default function CustomerCard({ customerKey, name, query, apiBase, headers, onClose, onUnauthorized }: {
+export default function CustomerCard({ customerKey, name, query, apiBase, headers, token, onClose, onUnauthorized, onNameSaved }: {
   customerKey: string; name: string; query: string; apiBase: string; headers: () => Record<string, string>; onClose: () => void; onUnauthorized: () => void;
+  token: string; onNameSaved?: () => void; // "Name in English" correction (applies to all orders of the mobile)
 }) {
   const [c, setC] = useState<CustomerCardData | null>(null);
   const [err, setErr] = useState("");
@@ -26,7 +29,9 @@ export default function CustomerCard({ customerKey, name, query, apiBase, header
     </div>
   );
   return (
-    <Sheet title={c?.name || name} sub={c ? [c.city, c.customerSince && `customer since ${dayText(c.customerSince)}`].filter(Boolean).join(" · ") : undefined} onClose={onClose}>
+    <Sheet title={c ? nameText(c.name, c.nameEnglish) : name}
+      titleNode={c ? <CustomerName name={c.name} english={c.nameEnglish} style={{ fontWeight: 800 }} originalStyle={{ fontWeight: 500 }} /> : undefined}
+      sub={c ? [c.city, c.customerSince && `customer since ${dayText(c.customerSince)}`].filter(Boolean).join(" · ") : undefined} onClose={onClose}>
       {err && <p style={{ color: "#b91c1c", fontSize: 13 }}>{err}</p>}
       {!c && !err && <p style={{ color: INK3, fontSize: 13 }}>Loading…</p>}
       {c && (
@@ -38,6 +43,13 @@ export default function CustomerCard({ customerKey, name, query, apiBase, header
             {fact("Days between orders", c.avgDaysBetweenOrders === null ? "—" : `${Math.round(c.avgDaysBetweenOrders)} days avg`)}
             {fact("Orders ever", `${c.ordersEver} · ${inr(c.spentEver)}`)}
             {fact("Last order", c.lastOrder ? dayText(c.lastOrder) : "—")}
+          </div>
+          <div style={{ marginBottom: 12 }}>
+            {/* no mobile number → shown, but can't be saved (nameOrderId is null) */}
+            <EnglishNameField id="cc-name-en" apiBase={apiBase} token={token} orderId={c.nameOrderId ?? null}
+              value={c.nameEnglish || c.name} correction={c.nameCorrection} hasMobile={!!c.nameOrderId}
+              onSaved={r => { setC(x => (x ? { ...x, nameEnglish: r.nameEnglish, nameCorrection: r.nameCorrection } : x)); onNameSaved?.(); }}
+              onUnauthorized={onUnauthorized} />
           </div>
           {c.nudgeUrl && (
             <a href={c.nudgeUrl} target="_blank" rel="noopener noreferrer"

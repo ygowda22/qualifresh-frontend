@@ -5,8 +5,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { inr, dayText, rangeText, weekdayDayText, errorText, type KpiList, type OrderRowData, type PeriodCustomer } from "./periods";
 import { INK, INK2, INK3 } from "./charts";
 import { englishSlotLabel } from "../../lib/deliverySlots";
+import CustomerName from "../CustomerName";
 
-export function Sheet({ title, sub, onClose, children }: { title: string; sub?: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, titleNode, sub, onClose, children }: { title: string; titleNode?: ReactNode; sub?: string; onClose: () => void; children: ReactNode }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; });
@@ -25,7 +26,7 @@ export function Sheet({ title, sub, onClose, children }: { title: string; sub?: 
           background: "#fff", borderRadius: 16, padding: "1.2rem 1.2rem 1.4rem", zIndex: 1000, boxShadow: "0 24px 60px rgba(0,0,0,.25)", boxSizing: "border-box" }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 12 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: INK, overflowWrap: "anywhere" }}>{title}</h2>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: INK, overflowWrap: "anywhere" }}>{titleNode ?? title}</h2>
             {sub && <div style={{ fontSize: 12.5, color: INK3, marginTop: 2 }}>{sub}</div>}
           </div>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close"
@@ -58,8 +59,8 @@ export function OrderRows({ rows, onCustomer, onOrder }: { rows: OrderRow[]; onC
         const cells = (<>
           <div style={{ minWidth: 0, fontSize: 13 }}>
             <span style={{ fontWeight: 700, color: "#2d8a4e" }}>{o.orderNumber}</span>
-            {onCustomer && !onOrder ? <button type="button" onClick={() => onCustomer(o.customerKey, o.customer)} style={{ border: "none", background: "none", padding: 0, marginLeft: 8, color: INK, font: "inherit", cursor: "pointer", textDecoration: "underline", textDecorationColor: "#d1d5db", overflowWrap: "anywhere", textAlign: "left" }}>{o.customer}</button>
-              : <span style={{ marginLeft: 8, color: INK }}>{o.customer}</span>}
+            {onCustomer && !onOrder ? <button type="button" onClick={() => onCustomer(o.customerKey, o.customer)} style={{ border: "none", background: "none", padding: 0, marginLeft: 8, color: INK, font: "inherit", cursor: "pointer", textDecoration: "underline", textDecorationColor: "#d1d5db", overflowWrap: "anywhere", textAlign: "left" }}><CustomerName name={o.customer} english={o.customerEnglish} /></button>
+              : <span style={{ marginLeft: 8, color: INK }}><CustomerName name={o.customer} english={o.customerEnglish} /></span>}
           </div>
           <div style={{ fontWeight: 700, fontSize: 13, color: INK, textAlign: "right" }}>{inr(o.amount)}</div>
           <div className="notranslate" translate="no" style={{ fontSize: 12, color: INK3, minWidth: 0 }}>
@@ -82,7 +83,7 @@ export function CustRows({ rows, onCustomer }: { rows: CustRow[]; onCustomer: (k
       {rows.map(c => (
         <button key={c.key} type="button" onClick={() => onCustomer(c.key, c.name)}
           style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: "2px 10px", width: "100%", textAlign: "left", background: "none", border: "none", borderTop: "1px solid #f1f5f9", padding: "9px 0", cursor: "pointer", font: "inherit" }}>
-          <span style={{ fontSize: 13, fontWeight: 600, color: INK, overflowWrap: "anywhere" }}>{c.name}{c.isNew && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: "#166534", background: "#dcfce7", borderRadius: 6, padding: "1px 6px" }}>First-time</span>}</span>
+          <span style={{ fontSize: 13, fontWeight: 600, color: INK, overflowWrap: "anywhere" }}><CustomerName name={c.name} english={c.nameEnglish} />{c.isNew && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: "#166534", background: "#dcfce7", borderRadius: 6, padding: "1px 6px" }}>First-time</span>}</span>
           <span style={{ fontSize: 13, fontWeight: 700, color: INK, textAlign: "right" }}>{inr(c.revenue)}</span>
           <span className="notranslate" translate="no" style={{ fontSize: 12, color: INK3 }}>{c.orders} order{c.orders === 1 ? "" : "s"} in period · {c.ordersEver} ever{c.city ? ` · ${c.city}` : ""}{c.firstOrder ? ` · since ${dayText(c.firstOrder)}` : ""}</span>
           <span />

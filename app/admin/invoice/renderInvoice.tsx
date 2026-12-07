@@ -118,7 +118,10 @@ function InvoiceDocument({ m, logo, qrLogo, qr }: { m: InvoiceModel; logo: strin
               <View style={{ flexDirection: "row", justifyContent: "space-between", height: mm(21.5) }}>
                 <View style={{ width: mm(120) }}>
                   <Text style={{ fontSize: 7.5, color: LINE, fontWeight: 700 }}>To:</Text>
-                  <Text style={{ fontSize: 10, fontWeight: 700, marginTop: mm(0.4), fontFamily: fam(m.customer.name), maxLines: 1, textOverflow: "ellipsis" }}>{m.customer.name}</Text>
+                  <Text style={{ fontSize: 10, fontWeight: 700, marginTop: mm(0.4), fontFamily: fam(m.customer.name), maxLines: 1, textOverflow: "ellipsis" }}>
+                    {m.customer.name}
+                    {m.customer.nameOriginal ? <Text style={{ fontFamily: fam(m.customer.nameOriginal) }}>{` (${m.customer.nameOriginal})`}</Text> : null}
+                  </Text>
                   {m.customer.phone ? <Text style={{ fontSize: 8.5, marginTop: mm(0.4) }}>Phone: {m.customer.phone}</Text> : null}
                   {m.customer.address ? <Text style={{ fontSize: 8, marginTop: mm(0.4), fontFamily: fam(m.customer.address), maxLines: 3, textOverflow: "ellipsis" }}>{m.customer.address}</Text> : null}
                 </View>

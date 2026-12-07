@@ -11,6 +11,7 @@ import { MAX_QTY, ORDER_PANEL_CSS, ProductSearch, qtyError, rupees, totalsOf, us
 import DeliveryDatePicker from "./DeliveryDatePicker";
 import type { EditableOrder } from "./OrderEditPanel";
 import { normalizeMobile } from "./mobile";
+import { hasEnglishName } from "./CustomerName";
 import { PICK_DELIVERY_DATE, dayDateTime12, deliveryDateError, earliestOrderDate, fullDayDate, isIsoDate, latestDeliveryDate, orderedAtError, zonedLocal, zonedLocalToDate } from "./orderDates";
 
 const API = "/backend";
@@ -21,6 +22,7 @@ interface Lookup {
   account: { id: string; name: string; email: string; phone: string } | null;
   prefill: { name: string; email: string; address: string; city: string };
   openOrders: { _id: string; orderNumber: string; deliveryDate: string; deliverySlot: string; status: string }[];
+  nameEnglish?: string; // English name of the found customer (admin display)
 }
 type CreatedOrder = EditableOrder; // the server's copy of the new order (same shape as the list rows)
 
@@ -221,6 +223,10 @@ export default function NewOrderPanel({ products, deliveryCfg, token, onClose, o
                 <span>Full name *</span>
                 <input className={fieldClass("customer.name")} value={name} readOnly={!!linked} onChange={e => { setName(e.target.value); clearServer("customer.name"); }} autoComplete="off" name="name" />
                 {err("customer.name") && <div className="oe-err" role="alert">{err("customer.name")}</div>}
+                {/* the found customer's English name, while the name is still theirs */}
+                {lookup && lookup.mobile === ten && hasEnglishName(name, lookup.nameEnglish)
+                  && name.trim() === (lookup.account ? lookup.account.name : lookup.prefill.name).trim()
+                  && <div className="oe-note" data-name-english>In English: <b style={{ color: "#374151" }}>{lookup.nameEnglish}</b></div>}
               </label>
               <label className="oe-field">
                 <span>Email (optional)</span>

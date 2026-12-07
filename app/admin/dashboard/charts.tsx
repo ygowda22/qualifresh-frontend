@@ -89,7 +89,7 @@ export function ColumnChart({ points, height = 190, format, selected, onSelect, 
   );
 }
 
-export interface BarRow { id: string; name: string; value: number; valueText: string; color: string; tip: ReactNode; sub?: ReactNode; search: string; onClick?: () => void; badge?: ReactNode }
+export interface BarRow { id: string; name: string; label?: ReactNode; value: number; valueText: string; color: string; tip: ReactNode; sub?: ReactNode; search: string; onClick?: () => void; badge?: ReactNode } // label: shown instead of name (e.g. "English · original")
 
 /** Every row (no top-N), highest first, in a fixed-height list with its own scroll and a search box.
  *  Name on its own line, the bar below with one value at its tip, an optional detail line. A row tap
@@ -119,7 +119,7 @@ export function BarList({ rows, selectedId, height = 250, searchLabel, emptyText
               <button key={r.id} type="button" onClick={r.onClick} disabled={!r.onClick} aria-pressed={r.onClick ? on : undefined}
                 onMouseEnter={() => setTip(i)} onFocus={() => setTip(i)} onBlur={() => setTip(null)}
                 style={{ display: "block", width: "100%", textAlign: "left", background: on ? "#f3f4f6" : "none", border: "none", borderRadius: 8, padding: "5px 6px", cursor: r.onClick ? "pointer" : "default", color: INK, font: "inherit", boxSizing: "border-box" }}>
-                <div style={{ fontSize: 12.5, color: on ? INK : INK2, fontWeight: on ? 700 : 400, marginBottom: 3, overflowWrap: "anywhere" }}>{r.name}{r.badge}</div>
+                <div style={{ fontSize: 12.5, color: on ? INK : INK2, fontWeight: on ? 700 : 400, marginBottom: 3, overflowWrap: "anywhere" }}>{r.label ?? r.name}{r.badge}</div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ height: 14, width: `${Math.max(1.5, (r.value / max) * 100)}%`, background: r.color, borderRadius: "0 4px 4px 0", opacity: faded ? 0.3 : 1 }} />

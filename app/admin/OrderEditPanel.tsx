@@ -6,6 +6,8 @@ import { todayIn, type DeliveryConfig } from "../lib/deliverySlots";
 import { MAX_QTY, ORDER_PANEL_CSS, ProductSearch, qtyError, rupees, totalsOf, usePanelShell, weightError, type CatalogueProduct } from "./orderPanelKit";
 import DeliveryDatePicker from "./DeliveryDatePicker";
 import { PICK_DELIVERY_DATE, dayDateTime12, deliveryDateError, isIsoDate, latestDeliveryDate } from "./orderDates";
+import CustomerName from "./CustomerName";
+import EnglishNameField from "./EnglishNameField";
 
 // Admin: edit an order's items and its delivery date. Side panel on ≥1024px, full-screen sheet on
 // phones/tablets. The live summary is display-only; the server recalculates and its numbers are final.
@@ -35,8 +37,13 @@ export interface EditableOrder {
   _id: string; orderNumber: string; status: string; items?: EditableOrderItem[];
   subtotal: number; deliveryCharge: number; total: number; updatedAt?: string; createdAt?: string;
   deliverySlot?: string; deliveryDay?: string; deliveryDate?: string; orderedAt?: string;
-  guestName?: string; user?: { name?: string } | null; createdBy?: { email?: string; at?: string } | null;
+  guestName?: string; user?: { name?: string; phone?: string } | null; createdBy?: { email?: string; at?: string } | null;
+  guestPhone?: string;
+  nameEnglish?: string; nameCorrection?: { by?: string; at?: string } | null; // admin display (server)
 }
+
+/** 10-digit mobile like the server's grouping (strip non-digits and a leading 91), or "". */
+const tenDigits = (p?: string) => { let d = String(p || "").replace(/\D/g, ""); if (d.length === 12 && d.startsWith("91")) d = d.slice(2); return d.length === 10 ? d : ""; };
 
 interface Props {
   order: EditableOrder;
@@ -49,6 +56,7 @@ interface Props {
   onPartialSave: (order: EditableOrder) => void; // items saved but the date was not: update the row, keep the panel open
   onReload: () => Promise<EditableOrder | null>; // fresh copy of this order (or null if gone)
   onUnauthorized: () => void;                // session expired → existing admin login behaviour
+  onNameSaved?: () => void;                  // English name corrected (applies to all orders of the mobile)
 }
 
 let keySeq = 0;
@@ -81,7 +89,7 @@ function linesFromOrder(order: EditableOrder, products: CatalogueProduct[]): { l
   return { lines: out, merged };
 }
 
-export default function OrderEditPanel({ order: initialOrder, products, deliveryLabel, deliveryCfg, token, onClose, onSaved, onPartialSave, onReload, onUnauthorized }: Props) {
+export default function OrderEditPanel({ order: initialOrder, products, deliveryLabel, deliveryCfg, token, onClose, onSaved, onPartialSave, onReload, onUnauthorized, onNameSaved }: Props) {
   const [order, setOrder] = useState(initialOrder);
   const [baseItems, setBaseItems] = useState<EditableOrderItem[]>(Array.isArray(initialOrder.items) ? initialOrder.items : []); // "original" for change detection
   const init = useMemo(() => linesFromOrder(initialOrder, products), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -222,7 +230,7 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
               Edit order <span style={{ color: "#2d8a4e" }}>{order.orderNumber}</span>
             </h2>
             <div style={{ fontSize: "12.5px", color: "#6b7280", marginTop: "3px", overflowWrap: "anywhere" }}>
-              {customer}{deliveryLabel ? ` · Delivery: ${deliveryLabel}` : ""}
+              <CustomerName name={customer} english={order.nameEnglish} style={{ color: "#374151" }} originalStyle={{ color: "#9ca3af" }} />{deliveryLabel ? ` · Delivery: ${deliveryLabel}` : ""}
             </div>
           </div>
           <button type="button" className="oe-x" onClick={requestClose} aria-label="Close edit order panel">✕</button>
@@ -236,6 +244,14 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
             </div>
             <DeliveryDatePicker id="oe-delivery" value={deliveryDate} onChange={chooseDate} cfg={deliveryCfg} now={now}
               min={orderDay} max={latestDeliveryDate(deliveryCfg, now)} error={dateError} />
+          </section>
+
+          <section className="oe-sec" aria-label="Customer name in English">
+            <EnglishNameField id="oe-name-en" apiBase={API} token={token} orderId={order._id}
+              value={order.nameEnglish || customer} correction={order.nameCorrection}
+              hasMobile={!!tenDigits(order.guestPhone || order.user?.phone)}
+              onSaved={r => { setOrder(o => ({ ...o, nameEnglish: r.nameEnglish, nameCorrection: r.nameCorrection })); onNameSaved?.(); }}
+              onUnauthorized={onUnauthorized} />
           </section>
 
           {!itemsEditable && (

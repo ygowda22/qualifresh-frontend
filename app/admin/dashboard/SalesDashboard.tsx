@@ -11,6 +11,7 @@ import { ColumnChart, BarList, StatusDonut, QTY, QTY_SOFT, INK, INK2, INK3 } fro
 import KpiOrders, { OrderRows } from "./KpiOrders";
 import { categoryColor, categorySlot } from "./categoryColors";
 import CustomerCard from "./CustomerCard";
+import CustomerName, { nameSearchText, nameText } from "../CustomerName";
 import { siteConfig } from "../../../src/config/site";
 
 const REFRESH_MS = 5 * 60 * 1000;
@@ -66,10 +67,11 @@ function printPacking(p: Packing, cityLabel: string) {
   w.document.close(); w.focus(); w.print();
 }
 
-export default function SalesDashboard({ apiBase, token, onUnauthorized, statusColors, statusLabels, onOpenSettings, onOpenOrder }: {
+export default function SalesDashboard({ apiBase, token, onUnauthorized, statusColors, statusLabels, onOpenSettings, onOpenOrder, onNameSaved }: {
   apiBase: string; token: string; onUnauthorized: () => void;
   statusColors: Record<string, string>; statusLabels: Record<string, string>; onOpenSettings: () => void;
   onOpenOrder: (o: { id: string; orderNumber: string }) => void;
+  onNameSaved?: () => void; // a customer's English name was corrected on the customer card
 }) {
   const [f, setF] = useState<DashFilters>(DEFAULT_FILTERS);
   const [draft, setDraft] = useState({ from: "", to: "" });
@@ -130,7 +132,7 @@ export default function SalesDashboard({ apiBase, token, onUnauthorized, statusC
   const toggleCategory = (key: string, label: string) => setF(x => ({ ...x, category: x.category?.key === key ? null : { key, label }, product: null }));
   const toggleDay = (from: string, to: string) => setF(x => ({ ...x, day: x.day?.from === from && x.day?.to === to ? null : { from, to } }));
   const toggleStatus = (s: string) => setF(x => ({ ...x, status: x.status === s ? null : s }));
-  const toggleCustomer = (key: string, name: string) => setF(x => ({ ...x, customer: x.customer?.key === key ? null : { key, name } }));
+  const toggleCustomer = (key: string, name: string, nameEnglish?: string) => setF(x => ({ ...x, customer: x.customer?.key === key ? null : { key, name, nameEnglish } }));
   const clearAll = () => setF(x => ({ ...x, city: "all", product: null, category: null, day: null, status: null, customer: null }));
   const openCust = (key: string, name: string) => setCust({ key, name });
   const openOrder = (o: OrderRowData) => onOpenOrder({ id: o.id, orderNumber: o.orderNumber });
@@ -152,7 +154,7 @@ export default function SalesDashboard({ apiBase, token, onUnauthorized, statusC
   if (f.product) chips.push({ key: "product", text: `Product: ${f.product.name}`, clear: () => setF(x => ({ ...x, product: null })) });
   if (f.customer) {
     const c = f.customer;
-    chips.push({ key: "customer", text: `Customer: ${c.name}`, clear: () => setF(x => ({ ...x, customer: null })),
+    chips.push({ key: "customer", text: `Customer: ${nameText(c.name, c.nameEnglish)}`, clear: () => setF(x => ({ ...x, customer: null })),
       extra: <button type="button" style={{ ...LINK_BTN, fontSize: 12, marginRight: 2 }} onClick={() => openCust(c.key, c.name)}>details</button> });
   }
 
@@ -394,11 +396,12 @@ export default function SalesDashboard({ apiBase, token, onUnauthorized, statusC
                   </div>
                 }
                 rows={custRows.map(c => ({
-                  id: c.key, name: c.name, value: c.revenue, valueText: inr(c.revenue), color: QTY, search: `${c.name} ${c.city}`,
+                  id: c.key, name: c.name, label: <CustomerName name={c.name} english={c.nameEnglish} />,
+                  value: c.revenue, valueText: inr(c.revenue), color: QTY, search: `${nameSearchText(c.name, c.nameEnglish)} ${c.city}`,
                   badge: c.isNew ? <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, color: "#166534", background: "#dcfce7", borderRadius: 6, padding: "1px 6px" }}>First-time</span> : undefined,
                   sub: <>{c.orders} order{c.orders === 1 ? "" : "s"} in period · {c.ordersEver} ever{c.city ? ` · ${c.city}` : ""}{c.firstOrder ? ` · since ${dayText(c.firstOrder)}` : ""}</>,
-                  tip: <><b style={{ color: INK }}>{c.name}</b>{c.isNew ? " · first-time" : " · repeat"} · {c.orders} order{c.orders === 1 ? "" : "s"} · {inr(c.revenue)}</>,
-                  onClick: () => toggleCustomer(c.key, c.name),
+                  tip: <><b style={{ color: INK }}>{nameText(c.name, c.nameEnglish)}</b>{c.isNew ? " · first-time" : " · repeat"} · {c.orders} order{c.orders === 1 ? "" : "s"} · {inr(c.revenue)}</>,
+                  onClick: () => toggleCustomer(c.key, c.name, c.nameEnglish),
                 }))} />
             </div>
             <div style={{ ...CARD, display: "flex", flexDirection: "column" }}>
@@ -441,9 +444,9 @@ export default function SalesDashboard({ apiBase, token, onUnauthorized, statusC
                           : firstTimers.map(c => {
                             const on = f.customer?.key === c.key;
                             return (
-                              <button key={c.key} type="button" onClick={() => toggleCustomer(c.key, c.name)} aria-pressed={on} title={`${c.name} · ${c.city} · ${inr(c.revenue)}`}
+                              <button key={c.key} type="button" onClick={() => toggleCustomer(c.key, c.name, c.nameEnglish)} aria-pressed={on} title={`${nameText(c.name, c.nameEnglish)} · ${c.city} · ${inr(c.revenue)}`}
                                 style={{ border: `1.5px solid ${on ? INK : "#e5e7eb"}`, background: on ? "#f3f4f6" : "#fff", borderRadius: 999, padding: "4px 10px", fontSize: 12.5, fontWeight: on ? 700 : 500, color: INK, cursor: "pointer", margin: "0 6px 6px 0", maxWidth: "100%", overflowWrap: "anywhere", textAlign: "left" }}>
-                                {c.name} <span className="notranslate" translate="no" style={{ color: INK3, fontWeight: 500 }}>{inr(c.revenue)}</span>
+                                <CustomerName name={c.name} english={c.nameEnglish} style={{ fontWeight: on ? 700 : 600 }} /> <span className="notranslate" translate="no" style={{ color: INK3, fontWeight: 500 }}>{inr(c.revenue)}</span>
                               </button>
                             );
                           })}
@@ -466,8 +469,8 @@ export default function SalesDashboard({ apiBase, token, onUnauthorized, statusC
                       const on = f.customer?.key === c.key;
                       return (
                         <div key={c.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 6px", borderTop: "1px solid #f1f5f9", background: on ? "#f3f4f6" : "transparent", borderRadius: on ? 8 : 0 }}>
-                          <button type="button" onClick={() => toggleCustomer(c.key, c.name)} aria-pressed={on} style={{ flex: 1, minWidth: 0, border: "none", background: "none", padding: 0, textAlign: "left", cursor: "pointer", font: "inherit" }}>
-                            <div style={{ fontSize: 13, fontWeight: on ? 700 : 600, color: INK, overflowWrap: "anywhere" }}>{c.name}{c.city ? <span style={{ fontWeight: 400, color: INK3 }}> · {c.city}</span> : ""}</div>
+                          <button type="button" onClick={() => toggleCustomer(c.key, c.name, c.nameEnglish)} aria-pressed={on} style={{ flex: 1, minWidth: 0, border: "none", background: "none", padding: 0, textAlign: "left", cursor: "pointer", font: "inherit" }}>
+                            <div style={{ fontSize: 13, fontWeight: on ? 700 : 600, color: INK, overflowWrap: "anywhere" }}><CustomerName name={c.name} english={c.nameEnglish} />{c.city ? <span style={{ fontWeight: 400, color: INK3 }}> · {c.city}</span> : ""}</div>
                             <div className="notranslate" translate="no" style={{ fontSize: 12, color: INK3 }}>{c.orders} orders · {inr(c.spent)} · last {dayText(c.lastOrder)} ({c.daysSince} days ago){c.usual.length ? ` · usual: ${c.usual.join(", ")}` : ""}</div>
                           </button>
                           {c.nudgeUrl ? <a href={c.nudgeUrl} target="_blank" rel="noopener noreferrer" title={c.nudgeText ?? undefined}
@@ -532,7 +535,8 @@ export default function SalesDashboard({ apiBase, token, onUnauthorized, statusC
       )}
 
       {kpiOpen && !cust && <KpiOrders kpi={kpiOpen} query={query} apiBase={apiBase} headers={headers} onClose={() => setKpiOpen(null)} onCustomer={openCust} onUnauthorized={onUnauthorized} />}
-      {cust && <CustomerCard customerKey={cust.key} name={cust.name} query={query} apiBase={apiBase} headers={headers} onClose={() => setCust(null)} onUnauthorized={onUnauthorized} />}
+      {cust && <CustomerCard customerKey={cust.key} name={cust.name} query={query} apiBase={apiBase} headers={headers} token={token} onClose={() => setCust(null)} onUnauthorized={onUnauthorized}
+        onNameSaved={() => { load(); onNameSaved?.(); }} />}
     </div>
   );
 }

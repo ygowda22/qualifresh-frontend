@@ -20,6 +20,7 @@ export interface InvoiceOrder {
   guestName?: string;
   guestPhone?: string;
   user?: { name?: string; phone?: string } | null;
+  nameEnglish?: string;    // admin list: English name (correction / stored / converted); "" = none
   items?: { productId?: string | null; name: string; quantity: number; price: number; weightKg?: number | null }[];
   subtotal: number;
   deliveryCharge: number;
@@ -35,7 +36,9 @@ export interface InvoiceModel {
   dateText: string;          // DD-MM-YYYY (Asia/Kolkata)
   orderDateText: string;     // "Monday, 30-11-2026" — the header's Order Date (India time)
   delivery: string;
-  customer: { name: string; phone: string; address: string };
+  // name = English name (or the only name); nameOriginal = the name as typed, printed after it in
+  // brackets — only when it differs and the invoice fonts can draw it (Latin / Hangul), else ""
+  customer: { name: string; nameOriginal: string; phone: string; address: string };
   rows: InvoiceRow[];
   subTotal: string; delivery_: string; roundOff: string; totalText: string;
   totalRounded: number;
@@ -131,6 +134,16 @@ export function qrLogoBox(m: QrMatrix) {
 }
 
 export const HANGUL = /[ᄀ-ᇿ㄰-㆏가-힣]/;
+/** Can the invoice fonts (Noto Sans Latin + the Hangul subset) draw every letter of this text? */
+export const printableScript = (s: string) => /^[\p{Script=Latin}\p{Script=Hangul}\p{N}\p{P}\p{S}\p{Zs}\p{M}]*$/u.test(s);
+
+/** Bill-to name: "Kim Yu-sin" + original "김유신" (Latin/Hangul); English only when the fonts can't draw
+ *  the original script (Devanagari, Chinese, Japanese, …); the name once when there is no English name. */
+export function billToName(original: string, english: string): { name: string; nameOriginal: string } {
+  const norm = (s: string) => s.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!english || norm(english) === norm(original)) return { name: original, nameOriginal: "" };
+  return { name: english, nameOriginal: printableScript(original) ? original : "" };
+}
 
 // ── page layout (shared by PDF and HTML preview; all sizes in mm) ───────────
 export const LAYOUT = {
@@ -183,7 +196,10 @@ export function printable(s: unknown): string {
 }
 
 export function buildInvoice(order: InvoiceOrder, cfg: InvoiceConfig = invoiceConfig, products: InvoiceProduct[] = []): InvoiceModel {
-  const name = printable(order.guestName || order.user?.name);
+  const original = printable(order.guestName || order.user?.name);
+  const english = printable(order.nameEnglish);
+  const bill = billToName(original, english);
+  const name = bill.name;
   const phone = printable(order.guestPhone || order.user?.phone);
   const addr = printable(order.deliveryAddress);
   const address = [addr && addr !== "Not provided" ? addr : "", printable(order.city)].filter(Boolean).join(", ");
@@ -208,7 +224,7 @@ export function buildInvoice(order: InvoiceOrder, cfg: InvoiceConfig = invoiceCo
   const ro = Math.round((totalRounded - total) * 100) / 100;
   const placed = orderTime(order); // the order date (admin-entered orders) or the creation time
   const dt = istDate(placed);
-  const text = [name, address, ...rows.map(r => r.name)].join(" ");
+  const text = [name, bill.nameOriginal, address, ...rows.map(r => r.name)].join(" ");
   return {
     cfg,
     orderNumber: order.orderNumber,
@@ -216,7 +232,7 @@ export function buildInvoice(order: InvoiceOrder, cfg: InvoiceConfig = invoiceCo
     orderDateText: orderedDayDate(placed),
     // "Saturday, 29-11-2026" (+ " (window)"); old orders: the day only, in English ("Mercredi" → "Wednesday")
     delivery: [deliveryText(order), order.deliveryWindow?.trim() ? `(${order.deliveryWindow.trim()})` : ""].filter(Boolean).join(" "),
-    customer: { name, phone, address },
+    customer: { name, nameOriginal: bill.nameOriginal, phone, address },
     rows,
     subTotal: inr(Number(order.subtotal) || 0),
     delivery_: Number(order.deliveryCharge) ? inr(Number(order.deliveryCharge)) : "Free",
@@ -226,7 +242,7 @@ export function buildInvoice(order: InvoiceOrder, cfg: InvoiceConfig = invoiceCo
     amountInWords: rupeesInWords(totalRounded),
     upi: upiLink(cfg, totalRounded, order.orderNumber),
     qrCaption: `Scan to pay ${inr(totalRounded)} · UPI: ${cfg.upi.id}`,
-    fileName: invoiceFileName(order.orderNumber, order.guestName || order.user?.name, placed),
+    fileName: invoiceFileName(order.orderNumber, name || order.guestName || order.user?.name, placed), // English name when there is one
     pages: paginate(rows),
     hasHangul: HANGUL.test(text),
     itemCount: rows.length,

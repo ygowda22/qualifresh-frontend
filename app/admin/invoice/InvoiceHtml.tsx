@@ -77,7 +77,9 @@ export default function InvoiceHtml({ m, qr }: { m: InvoiceModel; qr: QrMatrix }
                 <div style={{ display: "flex", justifyContent: "space-between", height: mm(21.5) }}>
                   <div style={{ width: mm(120) }}>
                     <div style={{ fontSize: "7.5pt", color: LINE, fontWeight: 700 }}>To:</div>
-                    <div style={{ fontSize: "10pt", fontWeight: 700, marginTop: mm(0.4), ...clamp(1), ...kr(m.customer.name) }}>{m.customer.name}</div>
+                    <div style={{ fontSize: "10pt", fontWeight: 700, marginTop: mm(0.4), ...clamp(1), ...kr(m.customer.name) }}>
+                      {m.customer.name}{m.customer.nameOriginal ? <span style={kr(m.customer.nameOriginal)}>{` (${m.customer.nameOriginal})`}</span> : null}
+                    </div>
                     {m.customer.phone && <div style={{ fontSize: "8.5pt", marginTop: mm(0.4) }}>Phone: {m.customer.phone}</div>}
                     {m.customer.address && <div style={{ fontSize: "8pt", marginTop: mm(0.4), ...clamp(3), ...kr(m.customer.address) }}>{m.customer.address}</div>}
                   </div>

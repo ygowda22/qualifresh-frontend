@@ -13,6 +13,7 @@ const InvoicePreview = lazy(() => import("./invoice/InvoicePreview"));
 import { siteConfig } from "../../src/config/site";
 import { cldImg } from "../lib/img";
 import { useOrderingEnabled, setOrderingEnabledLocal } from "../lib/storeSettings";
+import SalesDashboard from "./dashboard/SalesDashboard";
 
 const API = "/backend";
 // Primary "+ Add …" header button (Products "+ Add Product", Orders "+ New order"): one style for both.
@@ -58,36 +59,6 @@ const STATUS_LABELS: Record<string, string> = {
   delivered: "Delivered", cancelled: "Cancelled",
 };
 
-// ── Mini Bar Chart (CSS) ─────────────────────────────────────────────────────
-function MiniBarChart({ data, color = "#2d8a4e" }: { data: { label: string; value: number }[]; color?: string }) {
-  const max = Math.max(...data.map(d => d.value), 1);
-  return (
-    <div style={{ display: "flex", alignItems: "flex-end", gap: "3px", height: "140px", width: "100%" }}>
-      {data.map((d, i) => {
-        const pct = Math.max(4, (d.value / max) * 100);
-        return (
-          <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: "2px", height: "100%" }}>
-            <div style={{ flex: 1, width: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end" }}>
-              {d.value > 0 && <span style={{ fontSize: "8px", color: "#374151", fontWeight: 700, marginBottom: "2px" }}>{d.value}</span>}
-              <div style={{
-                width: "100%",
-                height: `${pct}%`,
-                background: color,
-                borderRadius: "3px 3px 0 0",
-                opacity: 0.85,
-                transition: "height 0.3s ease",
-              }}
-                title={`${d.label}: ${d.value}`}
-              />
-            </div>
-            <span style={{ fontSize: "8.5px", color: "#9ca3af", whiteSpace: "nowrap", overflow: "hidden", maxWidth: "100%", textOverflow: "ellipsis" }}>{d.label}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 // ── Order items list (table cell + expanded card) ────────────────────────────
 function OrderItems({ items, products }: { items: any[] | undefined; products?: Map<string, ProductUnitInfo> }) {
   if (!Array.isArray(items) || items.length === 0) return <span style={{ fontSize: "12px", color: "#9ca3af" }}>—</span>;
@@ -122,20 +93,6 @@ function ProductStatus({ active }: { active: boolean }) {
         {active ? "Active" : "Inactive"}
       </span>
       {!active && <span style={{ fontSize: "10px", color: "#92400e", whiteSpace: "nowrap" }}>Hidden from users</span>}
-    </div>
-  );
-}
-
-// ── Stat Card ────────────────────────────────────────────────────────────────
-function StatCard({ label, value, icon, color, sub }: { label: string; value: string | number; icon: string; color: string; sub?: string }) {
-  return (
-    <div style={{ background: "#fff", borderRadius: "14px", padding: "1.3rem 1.5rem", boxShadow: "0 2px 12px rgba(0,0,0,.06)", border: "1px solid #f1f5f9", display: "flex", alignItems: "center", gap: "1rem" }}>
-      <div style={{ width: "50px", height: "50px", borderRadius: "14px", background: color + "15", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "24px", flexShrink: 0 }}>{icon}</div>
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: "22px", fontWeight: 800, color: "#111827", lineHeight: 1.2 }}>{value}</div>
-        <div style={{ fontSize: "12px", color: "#6b7280", marginTop: "2px" }}>{label}</div>
-        {sub && <div style={{ fontSize: "11px", color: color, fontWeight: 600, marginTop: "2px" }}>{sub}</div>}
-      </div>
     </div>
   );
 }
@@ -195,6 +152,10 @@ export default function AdminPage() {
   // Store ordering switch — a server setting for every customer (shared reader, refreshed every 60 s)
   const cartEnabled = useOrderingEnabled();
   const [orderingSaving, setOrderingSaving] = useState(false);
+  // Monthly revenue target for the Dashboard (Settings card; saved on the server by its own Save button)
+  const [salesTarget, setSalesTarget]           = useState<number | null | undefined>(undefined); // undefined = not loaded
+  const [salesTargetInput, setSalesTargetInput] = useState("");
+  const [salesTargetSaving, setSalesTargetSaving] = useState(false);
   const [farmPhotos, setFarmPhotos]     = useState<FarmPhoto[]>(DEFAULT_FARM_PHOTOS);
   const [showFarmModal, setShowFarmModal] = useState(false);
   const [editingFarm, setEditingFarm]   = useState<FarmPhoto | null>(null);
@@ -233,8 +194,6 @@ export default function AdminPage() {
   }
 
   // Data
-  const [stats, setStats]       = useState<any>(null);
-  const [analytics, setAnalytics] = useState<any>(null);
   const [orders, setOrders]     = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [users, setUsers]       = useState<any[]>([]);
@@ -396,7 +355,7 @@ export default function AdminPage() {
   // ── Load data when logged in ───────────────────────────────────────────────
   useEffect(() => {
     if (!token) return;
-    loadStats(); loadAnalytics(); loadOrders(); loadProducts(); loadUsers(); loadTestimonials();
+    loadOrders(); loadProducts(); loadUsers(); loadTestimonials();
   }, [token]);
 
   function loadTestimonials() {
@@ -409,18 +368,6 @@ export default function AdminPage() {
       .catch(() => {});
   }
 
-  async function loadStats() {
-    try {
-      const r = await fetch(`${API}/api/admin/users/stats`, { headers: authHeaders() });
-      if (r.ok) setStats(await r.json());
-    } catch {}
-  }
-  async function loadAnalytics() {
-    try {
-      const r = await fetch(`${API}/api/orders/analytics`, { headers: authHeaders() });
-      if (r.ok) setAnalytics(await r.json());
-    } catch {}
-  }
   async function loadOrders() {
     try {
       const r = await fetch(`${API}/api/orders`, { headers: authHeaders() });
@@ -491,6 +438,14 @@ export default function AdminPage() {
   function closeNewOrder() {
     setNewOrderOpen(false);
     setTimeout(() => newOrderReturnRef.current?.focus(), 0);
+  }
+  // Sales dashboard → "Recent orders" tap: show that order in the Orders tab (searched by its number,
+  // other order filters cleared, its items opened on phones).
+  function openOrderFromDashboard(o: { id: string; orderNumber: string }) {
+    setOrderSearch(o.orderNumber); setOrderFilter("all"); setDeliveryFilter("all"); setOrderPage(0);
+    setExpandedOrders(new Set([o.id]));
+    setTab("orders");
+    window.scrollTo({ top: 0 });
   }
   function onOrderCreated(created: EditableOrder) {
     setNewOrderOpen(false);
@@ -718,6 +673,34 @@ export default function AdminPage() {
       showToast(`✗ Could not change ordering: ${(err instanceof Error && err.message) || "network error"}`, false);
     } finally {
       setOrderingSaving(false);
+    }
+  }
+
+  // Monthly revenue target (Dashboard target bar): GET/PUT /api/admin/sales-target, whole rupees or none.
+  useEffect(() => {
+    if (!token || tab !== "settings") return;
+    let off = false;
+    fetch(`${API}/api/admin/sales-target`, { headers: authHeaders() })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!off && d && "monthlyRevenueTarget" in d) { setSalesTarget(d.monthlyRevenueTarget); setSalesTargetInput(d.monthlyRevenueTarget ? String(d.monthlyRevenueTarget) : ""); } })
+      .catch(() => {});
+    return () => { off = true; };
+  }, [token, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function saveSalesTarget(clear = false) {
+    const raw = salesTargetInput.replace(/[₹,\s]/g, "");
+    const value = clear || raw === "" ? null : Number(raw);
+    if (value !== null && !(Number.isInteger(value) && value >= 1 && value <= 100000000)) { showToast("✗ Enter the target in whole rupees, e.g. 150000", false); return; }
+    setSalesTargetSaving(true);
+    try {
+      const r = await fetch(`${API}/api/admin/sales-target`, { method: "PUT", headers: authHeaders(), body: JSON.stringify({ monthlyRevenueTarget: value }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.message || `Save failed (${r.status})`);
+      setSalesTarget(d.monthlyRevenueTarget); setSalesTargetInput(d.monthlyRevenueTarget ? String(d.monthlyRevenueTarget) : "");
+      showToast(d.monthlyRevenueTarget ? `✓ Monthly target set to ₹${Number(d.monthlyRevenueTarget).toLocaleString("en-IN")}` : "✓ Monthly target removed");
+    } catch (err) {
+      showToast(`✗ Could not save the target: ${(err instanceof Error && err.message) || "network error"}`, false);
+    } finally {
+      setSalesTargetSaving(false);
     }
   }
 
@@ -1041,27 +1024,6 @@ export default function AdminPage() {
   const totalUserPages = Math.max(1, Math.ceil(users.length / USER_PER_PAGE));
   const pagedUsers     = users.slice(userPage * USER_PER_PAGE, (userPage + 1) * USER_PER_PAGE);
 
-  // Product Sales Breakdown — aggregated from `orders[].items[]` (name, quantity, price)
-  const productSalesBreakdown = (() => {
-    const map = new Map<string, { name: string; qty: number; orderIds: Set<string>; revenue: number }>();
-    for (const o of orders) {
-      if (!Array.isArray(o.items)) continue;
-      for (const it of o.items) {
-        const name = it.name || "Unknown";
-        const qty = Number(it.quantity) || 0;
-        const price = Number(it.price) || 0;
-        const entry = map.get(name) || { name, qty: 0, orderIds: new Set<string>(), revenue: 0 };
-        entry.qty += qty;
-        entry.revenue += qty * price;
-        if (o._id) entry.orderIds.add(o._id);
-        map.set(name, entry);
-      }
-    }
-    return Array.from(map.values())
-      .map(e => ({ name: e.name, qty: e.qty, orders: e.orderIds.size, revenue: e.revenue }))
-      .sort((a, b) => b.revenue - a.revenue);
-  })();
-
   const filteredProducts = products.filter(p => !prodSearch || p.name?.toLowerCase().includes(prodSearch.toLowerCase()) || p.slug?.toLowerCase().includes(prodSearch.toLowerCase()) || p.category?.toLowerCase().includes(prodSearch.toLowerCase()));
   const totalProdPages = Math.ceil(filteredProducts.length / prodPageSize);
   const pagedProducts = filteredProducts.slice(prodPage * prodPageSize, (prodPage + 1) * prodPageSize);
@@ -1199,106 +1161,9 @@ export default function AdminPage() {
 
         {/* ── DASHBOARD ── */}
         {tab === "dashboard" && (
-          <div>
-            <div style={{ marginBottom: "1.5rem" }}>
-              <h1 style={{ fontSize: "1.6rem", fontWeight: 800, color: "#111827", margin: "0 0 4px" }}>Dashboard</h1>
-              <p style={{ color: "#6b7280", fontSize: "13px", margin: 0 }}>Welcome back! Here's what's happening at QualiFresh.</p>
-            </div>
-
-            {/* Stats cards */}
-            <div className="admin-stat-cards" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(210px,1fr))", gap: "1rem", marginBottom: "1.5rem" }}>
-              <StatCard label="Total Orders"       value={stats?.totalOrders ?? "—"}              icon="📦" color="#2d8a4e" sub={`₹${(stats?.totalRevenue || 0).toLocaleString("en-IN")} revenue`} />
-              <StatCard label="Total Customers"    value={stats?.totalUsers ?? "—"}               icon="👥" color="#3b82f6" sub={`${stats?.newUsersThisMonth ?? 0} this month`} />
-              <StatCard label="Repeat Customers"   value={stats?.repeatCustomers ?? "—"}          icon="🔄" color="#7c3aed" />
-              <StatCard label="Products Listed"    value={products.length}                        icon="🥬" color="#f59e0b" />
-            </div>
-
-            {/* Charts row */}
-            <div className="admin-charts-row">
-              {/* Daily orders chart */}
-              <div style={{ background: "#fff", borderRadius: "14px", padding: "1.5rem", boxShadow: "0 2px 12px rgba(0,0,0,.05)" }}>
-                <h3 style={{ margin: "0 0 1rem", fontSize: "14px", fontWeight: 700, color: "#111827" }}>Orders — Last 30 Days</h3>
-                {analytics?.dailyOrders?.length > 0 ? (
-                  <MiniBarChart
-                    data={analytics.dailyOrders.slice(-14).map((d: any) => ({ label: d._id?.slice(5) || "", value: d.count }))}
-                    color="#2d8a4e"
-                  />
-                ) : <p style={{ color: "#9ca3af", fontSize: "13px", textAlign: "center", padding: "2rem 0" }}>No data yet</p>}
-              </div>
-
-              {/* Order status breakdown */}
-              <div style={{ background: "#fff", borderRadius: "14px", padding: "1.5rem", boxShadow: "0 2px 12px rgba(0,0,0,.05)" }}>
-                <h3 style={{ margin: "0 0 1rem", fontSize: "14px", fontWeight: 700, color: "#111827" }}>Order Status</h3>
-                {analytics?.statusBreakdown?.length > 0 ? analytics.statusBreakdown.map((s: any) => (
-                  <div key={s._id} style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
-                    <div style={{ width: "10px", height: "10px", borderRadius: "50%", background: STATUS_COLORS[s._id] || "#9ca3af", flexShrink: 0 }} />
-                    <span style={{ flex: 1, fontSize: "13px", color: "#374151" }}>{STATUS_LABELS[s._id] || s._id}</span>
-                    <span style={{ fontWeight: 700, fontSize: "13px", color: STATUS_COLORS[s._id] || "#374151" }}>{s.count}</span>
-                    <div style={{ width: "80px", height: "6px", background: "#f1f5f9", borderRadius: "3px", overflow: "hidden" }}>
-                      <div style={{ height: "100%", width: `${Math.min(100, (s.count / (analytics?.totalOrders || 1)) * 100)}%`, background: STATUS_COLORS[s._id] || "#9ca3af", borderRadius: "3px" }} />
-                    </div>
-                  </div>
-                )) : <p style={{ color: "#9ca3af", fontSize: "13px" }}>No orders yet</p>}
-              </div>
-            </div>
-
-            {/* Top products + Recent orders */}
-            <div className="admin-recent-row">
-              {/* Top products */}
-              <div>
-              <div style={{ background: "#fff", borderRadius: "14px", padding: "1.5rem", boxShadow: "0 2px 12px rgba(0,0,0,.05)", marginBottom: "1rem" }}>
-                <h3 style={{ margin: "0 0 1rem", fontSize: "14px", fontWeight: 700, color: "#111827" }}>Top Selling Products</h3>
-                {stats?.topProducts?.length > 0 ? stats.topProducts.map((p: any, i: number) => (
-                  <div key={i} style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px" }}>
-                    <span style={{ width: "22px", height: "22px", background: "#f0fdf4", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "11px", fontWeight: 700, color: "#16a34a", flexShrink: 0 }}>{i + 1}</span>
-                    <span style={{ flex: 1, fontSize: "13px", color: "#374151", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p._id}</span>
-                    <span style={{ fontWeight: 700, fontSize: "12px", color: "#6b7280" }}>{p.count} sold</span>
-                  </div>
-                )) : <p style={{ color: "#9ca3af", fontSize: "13px" }}>No sales data yet</p>}
-              </div>
-
-              {/* Product Sales Breakdown */}
-              <div style={{ background: "#fff", borderRadius: "14px", padding: "1.5rem", boxShadow: "0 2px 12px rgba(0,0,0,.05)" }}>
-                <h3 style={{ margin: "0 0 1rem", fontSize: "14px", fontWeight: 700, color: "#111827" }}>Product Sales Breakdown</h3>
-                {productSalesBreakdown.length > 0 ? (
-                  <div style={{ maxHeight: "260px", overflowY: "auto" }}>
-                    {productSalesBreakdown.map((p, i) => (
-                      <div key={p.name} style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px", paddingBottom: "10px", borderBottom: i < productSalesBreakdown.length - 1 ? "1px dashed #f1f5f9" : "none" }}>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: "13px", color: "#374151", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
-                          <div style={{ fontSize: "11px", color: "#9ca3af", marginTop: "2px" }}>{p.qty} units sold · {p.orders} orders</div>
-                        </div>
-                        <span style={{ fontWeight: 700, fontSize: "13px", color: "#111827", whiteSpace: "nowrap" }}>₹{p.revenue.toLocaleString("en-IN")}</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : <p style={{ color: "#9ca3af", fontSize: "13px" }}>No sales data yet</p>}
-              </div>
-              </div>
-
-              {/* Recent orders */}
-              <div style={{ background: "#fff", borderRadius: "14px", padding: "1.5rem", boxShadow: "0 2px 12px rgba(0,0,0,.05)" }}>
-                <h3 style={{ margin: "0 0 1rem", fontSize: "14px", fontWeight: 700, color: "#111827" }}>Recent Orders</h3>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
-                  <thead>
-                    <tr>{["Order", "Customer", "Amount", "Status"].map(h => <th key={h} style={{ textAlign: "left", color: "#9ca3af", fontWeight: 600, padding: "4px 8px 8px", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>{h}</th>)}</tr>
-                  </thead>
-                  <tbody>
-                    {(analytics?.recentOrders || []).slice(0, 6).map((o: any) => (
-                      <tr key={o._id} style={{ borderTop: "1px solid #f1f5f9" }}>
-                        <td style={{ padding: "8px", fontWeight: 600, color: "#2d8a4e" }}>{o.orderNumber}</td>
-                        <td style={{ padding: "8px", color: "#374151" }}>{o.guestName || o.user?.name || "Guest"}</td>
-                        <td style={{ padding: "8px", fontWeight: 700, color: "#111827" }}>₹{o.total}</td>
-                        <td style={{ padding: "8px" }}>
-                          <span style={{ background: STATUS_COLORS[o.status] + "20", color: STATUS_COLORS[o.status], fontSize: "11px", padding: "2px 8px", borderRadius: "6px", fontWeight: 700 }}>{STATUS_LABELS[o.status]}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
+          <SalesDashboard apiBase={API} token={token} onUnauthorized={logout}
+            statusColors={STATUS_COLORS} statusLabels={STATUS_LABELS} onOpenSettings={() => setTab("settings")}
+            onOpenOrder={openOrderFromDashboard} />
         )}
 
         {/* ── ORDERS ── */}
@@ -1702,6 +1567,36 @@ export default function AdminPage() {
                   </button>
                   <span style={{ fontSize: "11px", color: "#6b7280", fontWeight: 600 }}>{cartEnabled ? "ON" : "OFF"}</span>
                 </div>
+              </div>
+            </div>
+
+            {/* ── Monthly Revenue Target Card ── */}
+            <div className="qf-target-card" style={{ background: "#fff", borderRadius: "16px", padding: "1.8rem", boxShadow: "0 2px 12px rgba(0,0,0,.06)", marginBottom: "1.5rem", border: "1px solid #f1f5f9" }}>
+              <style>{`@media (pointer:coarse),(max-width:760px){.qf-target-card input{font-size:16px!important}}`}</style>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
+                <span style={{ fontSize: "22px" }}>🎯</span>
+                <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 800, color: "#111827" }}>Monthly revenue target (₹)</h2>
+              </div>
+              <p style={{ margin: "0 0 12px", fontSize: "13px", color: "#6b7280", lineHeight: 1.7 }}>
+                Shown on the Dashboard as progress for the current month (all cities, India time): how much is done, days left and ₹ needed per day. Saved when you press Save.
+              </p>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                <input type="text" inputMode="numeric" placeholder="e.g. 150000" aria-label="Monthly revenue target in rupees"
+                  value={salesTargetInput} onChange={e => setSalesTargetInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter") saveSalesTarget(); }}
+                  style={{ ...inputStyle, width: "180px", maxWidth: "100%" }} disabled={salesTarget === undefined || salesTargetSaving} />
+                <button type="button" onClick={() => saveSalesTarget()} disabled={salesTarget === undefined || salesTargetSaving}
+                  style={{ padding: "9px 18px", background: "#2d8a4e", color: "#fff", border: "none", borderRadius: "9px", fontWeight: 700, fontSize: "13.5px", cursor: salesTargetSaving ? "wait" : "pointer" }}>
+                  {salesTargetSaving ? "Saving…" : "Save"}
+                </button>
+                {!!salesTarget && (
+                  <button type="button" onClick={() => saveSalesTarget(true)} disabled={salesTargetSaving}
+                    style={{ padding: "9px 14px", background: "#fff", color: "#374151", border: "1.5px solid #e5e7eb", borderRadius: "9px", fontWeight: 600, fontSize: "13px", cursor: "pointer" }}>
+                    Remove target
+                  </button>
+                )}
+              </div>
+              <div style={{ marginTop: "8px", fontSize: "12px", color: "#6b7280" }}>
+                {salesTarget === undefined ? "Loading…" : salesTarget ? `Current target: ₹${salesTarget.toLocaleString("en-IN")} per month` : "No target set"}
               </div>
             </div>
 

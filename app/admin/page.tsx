@@ -439,6 +439,14 @@ export default function AdminPage() {
     setNewOrderOpen(false);
     setTimeout(() => newOrderReturnRef.current?.focus(), 0);
   }
+  // Sales dashboard → "Recent orders" tap: show that order in the Orders tab (searched by its number,
+  // other order filters cleared, its items opened on phones).
+  function openOrderFromDashboard(o: { id: string; orderNumber: string }) {
+    setOrderSearch(o.orderNumber); setOrderFilter("all"); setDeliveryFilter("all"); setOrderPage(0);
+    setExpandedOrders(new Set([o.id]));
+    setTab("orders");
+    window.scrollTo({ top: 0 });
+  }
   function onOrderCreated(created: EditableOrder) {
     setNewOrderOpen(false);
     setOrders(prev => [created, ...prev.filter(o => o._id !== created._id)]);
@@ -1154,7 +1162,8 @@ export default function AdminPage() {
         {/* ── DASHBOARD ── */}
         {tab === "dashboard" && (
           <SalesDashboard apiBase={API} token={token} onUnauthorized={logout}
-            statusColors={STATUS_COLORS} statusLabels={STATUS_LABELS} onOpenSettings={() => setTab("settings")} />
+            statusColors={STATUS_COLORS} statusLabels={STATUS_LABELS} onOpenSettings={() => setTab("settings")}
+            onOpenOrder={openOrderFromDashboard} />
         )}
 
         {/* ── ORDERS ── */}

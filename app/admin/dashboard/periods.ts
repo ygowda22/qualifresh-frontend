@@ -20,9 +20,14 @@ export interface DashFilters {
   from: string; // custom only, "YYYY-MM-DD"
   to: string;
   city: CityKey;
+  // Click filters (tap a chart bar / slice / row; tap again to remove). Product and category never both.
   product: { id: string; name: string } | null;
+  category: { key: string; label: string } | null;
+  day: { from: string; to: string } | null; // one bar of the revenue chart: a day, or a week
+  status: string | null;
+  customer: { key: string; name: string } | null;
 }
-export const DEFAULT_FILTERS: DashFilters = { preset: "last30", from: "", to: "", city: "all", product: null };
+export const DEFAULT_FILTERS: DashFilters = { preset: "last30", from: "", to: "", city: "all", product: null, category: null, day: null, status: null, customer: null };
 
 /** Query string for the dashboard routes. */
 export function filterQuery(f: DashFilters): string {
@@ -30,6 +35,10 @@ export function filterQuery(f: DashFilters): string {
   if (f.preset === "custom") { q.set("from", f.from); q.set("to", f.to); } else q.set("preset", f.preset);
   q.set("city", f.city);
   if (f.product) q.set("product", f.product.id);
+  else if (f.category) q.set("category", f.category.key);
+  if (f.day) { q.set("day", f.day.from); if (f.day.to !== f.day.from) q.set("dayTo", f.day.to); }
+  if (f.status) q.set("status", f.status);
+  if (f.customer) q.set("customer", f.customer.key);
   return q.toString();
 }
 
@@ -88,7 +97,7 @@ export function agoText(iso: string | null, now: number): string {
 // ── Response shapes (GET /api/admin/dashboard …) ──────────────────────────
 export interface Range { from: string; to: string; days: number }
 export interface Change { value: number; previous: number; changePct: number | null }
-export interface ProductRow { id: string; name: string; quantity: number; weighedKg: number; revenue: number; orders: number; isProduct: boolean; unit: string; qtyText: string; sharePct: number }
+export interface ProductRow { id: string; name: string; category: string; quantity: number; weighedKg: number; revenue: number; orders: number; isProduct: boolean; unit: string; qtyText: string; sharePct: number }
 export interface CustomerSummary { key: string; name: string; city: string; oneOff?: boolean }
 export interface PeriodCustomer extends CustomerSummary { orders: number; revenue: number; isNew: boolean; firstOrder: string | null; ordersEver: number; lastOrder?: string | null }
 export interface WinBackRow extends CustomerSummary { orders: number; lastOrder: string; daysSince: number; spent: number; usual: string[]; nudgeText: string | null; nudgeUrl: string | null }
@@ -96,17 +105,18 @@ export interface PackingRow { id: string; name: string; quantity: number; weighe
 export interface Packing { date: string; label: string; isToday: boolean; orders: number; rows: PackingRow[] }
 export interface OrderRowData { id: string; orderNumber: string; date: string; customer: string; customerKey: string; city: string; status: string; amount: number; items: number; deliveryDay?: string; deliveryDate?: string; deliverySlot?: string }
 export interface Side { customers: number; orders: number; revenue: number }
+export interface CategoryRow { key: string; label: string; revenue: number }
 export interface Insight { kind: string; text: string; productId?: string; productName?: string }
 export interface DashData {
-  generatedAt: string; today: string; period: Range; previous: Range; cities: CityOption[];
+  generatedAt: string; today: string; period: Range; previous: Range; cities: CityOption[]; categories: CategoryRow[];
   fewOrders: boolean; insights: Insight[];
   kpis: { revenue: Change; orders: Change; aov: Change; customers: Change & { new: number; previousNew: number }; repeatRate: { value: number | null; previous: number | null; changePts: number | null; returning: number } };
   series: { granularity: "day" | "week"; points: { from: string; to: string; revenue: number; orders: number }[] };
   weekdays: { day: string; orders: number; revenue: number }[]; busiestWeekday: string | null;
   statuses: { status: string; count: number }[];
   products: { byQuantity: ProductRow[]; byRevenue: ProductRow[] };
-  topCustomers: PeriodCustomer[]; newVsReturning: { new: Side; returning: Side };
-  winBack: WinBackRow[]; winBackTotal: number; repeatCustomers: PeriodCustomer[];
+  customers: PeriodCustomer[]; newVsReturning: { new: Side; returning: Side };
+  winBack: WinBackRow[]; winBackTotal: number;
   packing: Packing; recentOrders: OrderRowData[];
   target: { month: string; monthLabel: string; target: number | null; revenue: number; pct: number | null; daysLeft: number; needPerDay: number | null };
 }

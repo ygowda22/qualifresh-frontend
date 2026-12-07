@@ -5,6 +5,9 @@ import OrderEditPanel, { type EditableOrder } from "./OrderEditPanel";
 import NewOrderPanel from "./NewOrderPanel";
 import AdminActionButton from "./AdminActionButton";
 import CustomerName from "./CustomerName";
+import AdminDialog from "./AdminDialog";
+import { slugify, slugOwner } from "./slug";
+import { matchesUser } from "./userSearch";
 import { listText, isWeighed, type ProductUnitInfo } from "../lib/orderItemText";
 import { englishSlotLabel, loadDeliveryConfig, FALLBACK_DELIVERY_CONFIG, type DeliveryConfig } from "../lib/deliverySlots";
 import { orderedParts, deliveryParts, deliveryFilterOptions, matchesDelivery } from "./deliveryFilter";
@@ -95,18 +98,6 @@ function ProductStatus({ active }: { active: boolean }) {
       </span>
       {!active && <span style={{ fontSize: "10px", color: "#92400e", whiteSpace: "nowrap" }}>Hidden from users</span>}
     </div>
-  );
-}
-
-// ── Modal ────────────────────────────────────────────────────────────────────
-function Modal({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <>
-      <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 900, backdropFilter: "blur(3px)" }} />
-      <div style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%,-50%)", background: "#fff", borderRadius: "16px", padding: "2rem", width: "clamp(320px,92vw,560px)", maxHeight: "90vh", overflowY: "auto", zIndex: 1000, boxShadow: "0 24px 60px rgba(0,0,0,0.25)" }}>
-        {children}
-      </div>
-    </>
   );
 }
 
@@ -212,6 +203,8 @@ export default function AdminPage() {
   const [prodForm, setProdForm]           = useState<any>({});
   const [uploading, setUploading]         = useState(false);
   const [savingProd, setSavingProd]       = useState(false);
+  // Add Product: the slug follows the name until the admin edits the slug (Edit Product: never automatic)
+  const [slugTouched, setSlugTouched]     = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Order filter + pagination
@@ -231,6 +224,8 @@ export default function AdminPage() {
   const [orderPageSize, setOrderPageSize] = useState(10);
   const [prodPageSize, setProdPageSize]   = useState(10);
   const [userPage, setUserPage]       = useState(0);
+  const [userPageSize, setUserPageSize] = useState(10);
+  const [userSearch, setUserSearch]   = useState("");
   const [expandedOrders, setExpandedOrders] = useState<Set<string>>(() => new Set());
   // Edit order panel (focus returns to the Edit button that opened it)
   const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null);
@@ -498,8 +493,8 @@ export default function AdminPage() {
   async function deleteUser(id: string) {
     if (!confirm("Delete this user? This cannot be undone.")) return;
     await fetch(`${API}/api/admin/users/${id}`, { method: "DELETE", headers: authHeaders() });
-    const remaining = users.length - 1;
-    const newTotalPages = Math.max(1, Math.ceil(remaining / USER_PER_PAGE));
+    const remaining = filteredUsers.length - 1;
+    const newTotalPages = Math.max(1, Math.ceil(remaining / userPageSize));
     setUserPage(p => Math.min(p, newTotalPages - 1));
     loadUsers();
   }
@@ -562,6 +557,7 @@ export default function AdminPage() {
   function openAddProduct() {
     setEditProd(null);
     setProdForm({ name: "", slug: "", category: "other", description: "", quantityLabel: "", unit: "gm", price: "", priceUnit: "per_unit", stock: "", isImported: false, isActive: true, imageUrl: "" });
+    setSlugTouched(false);
     setUploadError(null);
     setShowProdModal(true);
   }
@@ -569,15 +565,35 @@ export default function AdminPage() {
   function openEditProduct(p: any) {
     setEditProd(p);
     setProdForm({ ...p, price: String(p.price), stock: String(p.stock) });
+    setSlugTouched(true);
     setUploadError(null);
     setShowProdModal(true);
   }
 
+  // Slug as it will be saved: an existing product's untouched slug is kept exactly; anything else is cleaned.
+  const slugToSave = (f: { slug?: string }) => (editProd && f.slug === editProd.slug ? String(f.slug) : slugify(f.slug || ""));
+  function onProdNameChange(name: string) {
+    setProdForm((f: typeof prodForm) => ({ ...f, name, ...(slugTouched ? {} : { slug: slugify(name) }) }));
+  }
+  function onProdSlugChange(slug: string) {
+    setProdForm((f: typeof prodForm) => ({ ...f, slug }));
+    setSlugTouched(!!editProd || slug !== ""); // Add Product: clearing the slug goes back to following the name
+  }
+  function onProdSlugBlur() {
+    setProdForm((f: typeof prodForm) => ({ ...f, slug: slugToSave(f) }));
+  }
+  const slugTakenBy = showProdModal ? slugOwner(slugToSave(prodForm), products, editProd?._id) : undefined;
+
   async function saveProd() {
     if (uploading) { showToast("Wait for the image upload to finish first", false); return; }
     if (savingProd) return; // guard against double-submit firing two create/update requests
-    if (!prodForm.name || !prodForm.slug || !prodForm.price) {
+    const name = String(prodForm.name || "").trim(); // leading/trailing spaces never saved
+    const slug = slugToSave(prodForm);
+    if (!name || !slug || !prodForm.price) {
       showToast("Name, slug, and price are required", false); return;
+    }
+    if (slugOwner(slug, products, editProd?._id)) {
+      showToast(`The slug "${slug}" is already used by another product. Change it to save.`, false); return;
     }
     if (!prodForm.quantityLabel || !prodForm.quantityLabel.trim()) {
       showToast("Quantity Label is required", false); return;
@@ -586,7 +602,7 @@ export default function AdminPage() {
     try {
       // Strip cache-bust timestamp before storing in DB — only the clean Supabase public URL should be persisted
       const cleanImageUrl = prodForm.imageUrl ? prodForm.imageUrl.split("?")[0] : "";
-      const body = { ...prodForm, imageUrl: cleanImageUrl, price: Number(prodForm.price), stock: Number(prodForm.stock) };
+      const body = { ...prodForm, name, slug, imageUrl: cleanImageUrl, price: Number(prodForm.price), stock: Number(prodForm.stock) };
       const r = editProd
         ? await fetch(`${API}/api/products/${editProd._id}`, { method: "PUT", headers: authHeaders(), body: JSON.stringify(body) })
         : await fetch(`${API}/api/products`, { method: "POST", headers: authHeaders(), body: JSON.stringify(body) });
@@ -1022,9 +1038,9 @@ export default function AdminPage() {
   const totalOrderPages  = Math.ceil(filteredOrders.length / orderPageSize);
   const pagedOrders      = filteredOrders.slice(orderPage * orderPageSize, (orderPage + 1) * orderPageSize);
 
-  const USER_PER_PAGE  = 10;
-  const totalUserPages = Math.max(1, Math.ceil(users.length / USER_PER_PAGE));
-  const pagedUsers     = users.slice(userPage * USER_PER_PAGE, (userPage + 1) * USER_PER_PAGE);
+  const filteredUsers  = users.filter(u => matchesUser(u, userSearch));
+  const totalUserPages = Math.ceil(filteredUsers.length / userPageSize);
+  const pagedUsers     = filteredUsers.slice(userPage * userPageSize, (userPage + 1) * userPageSize);
 
   const filteredProducts = products.filter(p => !prodSearch || p.name?.toLowerCase().includes(prodSearch.toLowerCase()) || p.slug?.toLowerCase().includes(prodSearch.toLowerCase()) || p.category?.toLowerCase().includes(prodSearch.toLowerCase()));
   const totalProdPages = Math.ceil(filteredProducts.length / prodPageSize);
@@ -1476,51 +1492,98 @@ export default function AdminPage() {
         {/* ── USERS ── */}
         {tab === "users" && (
           <div ref={usersTopRef} className="admin-section">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.5rem", flexWrap: "wrap", gap: "12px" }}>
-              <h1 style={{ fontSize: "1.6rem", fontWeight: 800, color: "#111827", margin: 0 }}>Customers <span style={{ fontSize: "14px", color: "#9ca3af", fontWeight: 400 }}>({users.length})</span></h1>
-              <button onClick={openAddUser} style={{ padding: "9px 18px", background: "linear-gradient(135deg,#2d8a4e,#1f6b3a)", color: "#fff", border: "none", borderRadius: "9px", cursor: "pointer", fontSize: "13px", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px", boxShadow: "0 2px 8px rgba(45,138,78,.25)" }}>
-                + Add User
-              </button>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1rem", flexWrap: "wrap", gap: "10px" }}>
+              <h1 style={{ fontSize: "1.6rem", fontWeight: 800, color: "#111827", margin: 0 }}>Customers <span style={{ fontSize: "14px", color: "#9ca3af", fontWeight: 400 }}>({filteredUsers.length})</span></h1>
+              <div className="admin-header-toolbar" style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                <div style={{ position: "relative" }}>
+                  <input type="search" value={userSearch} onChange={e => { setUserSearch(e.target.value); setUserPage(0); }} placeholder="Search customers…"
+                    aria-label="Search customers by name, English name, email or mobile" autoComplete="off" data-user-search
+                    style={{ padding: "8px " + (userSearch ? "30px" : "12px") + " 8px 12px", borderRadius: "8px", border: "1.5px solid #e5e7eb", fontSize: "13px", background: "#fff", color: "#111827", width: "min(260px, 100%)", boxSizing: "border-box" }} />
+                  {userSearch && <button onClick={() => { setUserSearch(""); setUserPage(0); }} aria-label="Clear search" style={{ position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "#e5e7eb", border: "none", borderRadius: "50%", width: "18px", height: "18px", cursor: "pointer", fontSize: "9px", color: "#6b7280", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>✕</button>}
+                </div>
+                <button onClick={openAddUser} style={ADD_BTN_STYLE}>
+                  + Add User
+                </button>
+              </div>
             </div>
-            <div className="admin-table-wrap" style={{ background: "#fff", borderRadius: "14px", boxShadow: "0 2px 12px rgba(0,0,0,.05)" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px", minWidth: "600px" }}>
-                <thead>
-                  <tr style={{ background: "#f8fafc" }}>
-                    {["Name", "Email", "Phone", "Registered", "Status", "Actions"].map(h => (
-                      <th key={h} style={{ padding: "12px 14px", textAlign: "left", color: "#6b7280", fontWeight: 600, fontSize: "11.5px", textTransform: "uppercase" }}>{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.length === 0 && <tr><td colSpan={6} style={{ padding: "3rem", textAlign: "center", color: "#9ca3af" }}>No customers yet</td></tr>}
+
+            {pagedUsers.length === 0 && (
+              <div style={{ background: "#fff", borderRadius: "14px", boxShadow: "0 2px 12px rgba(0,0,0,.05)", padding: "3rem 1rem", textAlign: "center", color: "#9ca3af", fontSize: "13px" }} data-users-empty>
+                {userSearch ? "No customers match your search" : "No customers yet"}
+              </div>
+            )}
+
+            {pagedUsers.length > 0 && (
+              <>
+                {/* Desktop (≥1024px) */}
+                <div className="admin-list-table" style={{ background: "#fff", borderRadius: "14px", boxShadow: "0 2px 12px rgba(0,0,0,.05)", overflow: "hidden" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px", tableLayout: "fixed" }}>
+                    <thead>
+                      <tr style={{ background: "#f8fafc" }}>
+                        {["Name", "Email", "Phone", "Registered", "Status", "Actions"].map((h, i) => (
+                          <th key={h} style={{ padding: "12px 14px", textAlign: "left", color: "#6b7280", fontWeight: 600, fontSize: "11.5px", textTransform: "uppercase", width: ["26%", "26%", "14%", "12%", "10%", "12%"][i] }}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pagedUsers.map(u => (
+                        <tr key={u._id} style={{ borderTop: "1px solid #f1f5f9" }} data-user-row>
+                          <td style={{ padding: "12px 14px" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                              <div style={{ width: "34px", height: "34px", borderRadius: "50%", background: "#f0fdf4", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: "13px", color: "#2d8a4e", flexShrink: 0 }}>{u.name?.charAt(0)?.toUpperCase()}</div>
+                              <span style={{ fontWeight: 600, color: "#111827", minWidth: 0, overflowWrap: "anywhere" }}><CustomerName name={u.name} english={u.nameEnglish} /></span>
+                            </div>
+                          </td>
+                          <td style={{ padding: "12px 14px", color: "#374151", overflowWrap: "anywhere" }}>{u.email}</td>
+                          <td style={{ padding: "12px 14px", color: "#374151", overflowWrap: "anywhere" }}>{u.phone}</td>
+                          <td style={{ padding: "12px 14px", color: "#6b7280", fontSize: "12px" }}>{fmtDate(u.createdAt)}</td>
+                          <td style={{ padding: "12px 14px" }}>
+                            <span style={{ background: u.isActive ? "#f0fdf4" : "#fef2f2", color: u.isActive ? "#16a34a" : "#ef4444", fontSize: "11.5px", padding: "3px 9px", borderRadius: "6px", fontWeight: 600 }}>
+                              {u.isActive ? "Active" : "Inactive"}
+                            </span>
+                          </td>
+                          <td style={{ padding: "12px 14px" }}>
+                            <div style={{ display: "flex", gap: "8px" }}>
+                              <AdminActionButton variant="edit" icon="✏️" label="Edit" compactMid aria-label="Edit" title="Edit" onClick={() => openEditUser(u)} />
+                              <AdminActionButton variant="danger" icon="🗑" label="Delete" compactMid aria-label="Delete" title="Delete" onClick={() => deleteUser(u._id)} />
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Tablet / mobile (<1024px) */}
+                <ul className="admin-list-cards">
                   {pagedUsers.map(u => (
-                    <tr key={u._id} style={{ borderTop: "1px solid #f1f5f9" }}>
-                      <td style={{ padding: "12px 14px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                          <div style={{ width: "34px", height: "34px", borderRadius: "50%", background: "#f0fdf4", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: "13px", color: "#2d8a4e", flexShrink: 0 }}>{u.name?.charAt(0)?.toUpperCase()}</div>
-                          <span style={{ fontWeight: 600, color: "#111827" }}><CustomerName name={u.name} english={u.nameEnglish} /></span>
+                    <li key={u._id} className="admin-card" data-user-card>
+                      <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
+                        <div style={{ width: "34px", height: "34px", borderRadius: "50%", background: "#f0fdf4", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: "13px", color: "#2d8a4e", flexShrink: 0 }}>{u.name?.charAt(0)?.toUpperCase()}</div>
+                        <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                          <div style={{ fontWeight: 600, color: "#111827", fontSize: "13.5px" }}><CustomerName name={u.name} english={u.nameEnglish} /></div>
+                          <div style={{ fontSize: "12.5px", color: "#374151", marginTop: "2px" }}>{u.email}</div>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", marginTop: "4px", fontSize: "12.5px", color: "#6b7280" }}>
+                            {u.phone && <span>{u.phone}</span>}
+                            <span>Registered {fmtDate(u.createdAt)}</span>
+                          </div>
                         </div>
-                      </td>
-                      <td style={{ padding: "12px 14px", color: "#374151" }}>{u.email}</td>
-                      <td style={{ padding: "12px 14px", color: "#374151" }}>{u.phone}</td>
-                      <td style={{ padding: "12px 14px", color: "#6b7280", fontSize: "12px" }}>{fmtDate(u.createdAt)}</td>
-                      <td style={{ padding: "12px 14px" }}>
-                        <span style={{ background: u.isActive ? "#f0fdf4" : "#fef2f2", color: u.isActive ? "#16a34a" : "#ef4444", fontSize: "11.5px", padding: "3px 9px", borderRadius: "6px", fontWeight: 600 }}>
+                        <span style={{ background: u.isActive ? "#f0fdf4" : "#fef2f2", color: u.isActive ? "#16a34a" : "#ef4444", fontSize: "11.5px", padding: "3px 9px", borderRadius: "6px", fontWeight: 600, flexShrink: 0 }}>
                           {u.isActive ? "Active" : "Inactive"}
                         </span>
-                      </td>
-                      <td style={{ padding: "12px 14px" }}>
-                        <div style={{ display: "flex", gap: "8px" }}>
-                          <AdminActionButton variant="edit" icon="✏️" label="Edit" compactMid aria-label="Edit" title="Edit" onClick={() => openEditUser(u)} />
-                          <AdminActionButton variant="danger" icon="🗑" label="Delete" compactMid aria-label="Delete" title="Delete" onClick={() => deleteUser(u._id)} />
-                        </div>
-                      </td>
-                    </tr>
+                      </div>
+                      <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
+                        <AdminActionButton variant="edit" icon="✏️" label="Edit" block onClick={() => openEditUser(u)} aria-label={`Edit ${u.name || "customer"}`} />
+                        <AdminActionButton variant="danger" icon="🗑" label="Delete" block onClick={() => deleteUser(u._id)} aria-label={`Delete ${u.name || "customer"}`} />
+                      </div>
+                    </li>
                   ))}
-                </tbody>
-              </table>
-            </div>
-            <Pagination page={userPage} totalPages={totalUserPages} totalItems={users.length} pageSize={USER_PER_PAGE} itemLabel="customers" onPageChange={setUserPage} scrollTargetRef={usersTopRef} />
+                </ul>
+              </>
+            )}
+            <Pagination page={userPage} totalPages={totalUserPages} totalItems={filteredUsers.length} pageSize={userPageSize}
+              onPageChange={setUserPage} itemLabel="customers" scrollTargetRef={usersTopRef}
+              onPageSizeChange={n => { setUserPage(p => pageForNewSize(p, userPageSize, n)); setUserPageSize(n); }} />
           </div>
         )}
 
@@ -1795,11 +1858,15 @@ export default function AdminPage() {
 
       {/* ── Product Add/Edit Modal ── */}
       {showProdModal && (
-        <Modal onClose={() => setShowProdModal(false)}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 800, color: "#111827" }}>{editProd ? "Edit Product" : "Add Product"}</h2>
-            <button onClick={() => setShowProdModal(false)} style={{ background: "none", border: "none", fontSize: "20px", cursor: "pointer", color: "#6b7280" }}>✕</button>
-          </div>
+        <AdminDialog title={editProd ? "Edit Product" : "Add Product"} onClose={() => setShowProdModal(false)} watch={prodForm} busy={savingProd}
+          footer={requestClose => (
+            <div className="adm-actions">
+              <button type="button" className="adm-btn" onClick={requestClose}>Cancel</button>
+              <button type="button" className="adm-btn primary" onClick={saveProd} disabled={uploading || savingProd || !prodForm.quantityLabel || !prodForm.quantityLabel.trim() || !!slugTakenBy}>
+                {savingProd ? "Saving…" : (editProd ? "Save Changes" : "Add Product")}
+              </button>
+            </div>
+          )}>
 
           {/* Image upload */}
           <div style={{ marginBottom: "16px" }}>
@@ -1836,8 +1903,16 @@ export default function AdminPage() {
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 12px" }}>
-            <Field label="Product Name" required><input value={prodForm.name || ""} onChange={e => setProdForm((f: any) => ({ ...f, name: e.target.value }))} style={inputStyle} /></Field>
-            <Field label="Slug (URL key)" required><input value={prodForm.slug || ""} onChange={e => setProdForm((f: any) => ({ ...f, slug: e.target.value }))} style={inputStyle} /></Field>
+            <Field label="Product Name" required><input value={prodForm.name || ""} onChange={e => onProdNameChange(e.target.value)} style={inputStyle} autoComplete="off" data-prod-name /></Field>
+            <Field label="Slug (URL key)" required>
+              <input value={prodForm.slug || ""} onChange={e => onProdSlugChange(e.target.value)} onBlur={onProdSlugBlur} style={{ ...inputStyle, ...(slugTakenBy ? { borderColor: "#ef4444" } : {}) }}
+                autoComplete="off" autoCapitalize="none" spellCheck={false} aria-invalid={!!slugTakenBy} aria-describedby="prod-slug-msg" data-prod-slug />
+              <div id="prod-slug-msg" aria-live="polite">
+                {slugTakenBy
+                  ? <div style={{ fontSize: "11.5px", color: "#dc2626", marginTop: "4px" }} data-slug-taken>Already used by “{slugTakenBy.name}”. Change the slug to save.</div>
+                  : !editProd && !slugTouched && <div style={{ fontSize: "11.5px", color: "#9ca3af", marginTop: "4px" }}>Filled from the name; you can edit it.</div>}
+              </div>
+            </Field>
             <Field label="Category" required>
               <select value={prodForm.category || "other"} onChange={e => setProdForm((f: any) => ({ ...f, category: e.target.value }))} style={inputStyle}>
                 {[...siteConfig.categories, ...customCategories.map(c => ({ key: c.key, label: c.label }))].map(c => (
@@ -1871,23 +1946,20 @@ export default function AdminPage() {
               <input type="checkbox" checked={prodForm.isActive !== false} onChange={e => setProdForm((f: any) => ({ ...f, isActive: e.target.checked }))} /> Active
             </label>
           </div>
-          <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-            <button onClick={() => setShowProdModal(false)} style={{ padding: "10px 20px", background: "#f3f4f6", color: "#374151", border: "none", borderRadius: "9px", cursor: "pointer", fontWeight: 600 }}>Cancel</button>
-            <button onClick={saveProd} disabled={uploading || savingProd || !prodForm.quantityLabel || !prodForm.quantityLabel.trim()}
-              style={{ padding: "10px 24px", background: (uploading || savingProd || !prodForm.quantityLabel || !prodForm.quantityLabel.trim()) ? "#86efac" : "#2d8a4e", color: "#fff", border: "none", borderRadius: "9px", cursor: (uploading || savingProd || !prodForm.quantityLabel || !prodForm.quantityLabel.trim()) ? "not-allowed" : "pointer", fontWeight: 700, opacity: (uploading || savingProd || !prodForm.quantityLabel || !prodForm.quantityLabel.trim()) ? 0.6 : 1 }}>
-              {savingProd ? "Saving…" : (editProd ? "Save Changes" : "Add Product")}
-            </button>
-          </div>
-        </Modal>
+        </AdminDialog>
       )}
 
       {/* ── Farm Photo Modal ── */}
       {showFarmModal && (
-        <Modal onClose={() => setShowFarmModal(false)}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800, color: "#111827" }}>{editingFarm ? "Edit Farm Photo" : "Add Farm Photo"}</h2>
-            <button onClick={() => setShowFarmModal(false)} style={{ background: "none", border: "none", fontSize: "20px", cursor: "pointer", color: "#6b7280" }}>✕</button>
-          </div>
+        <AdminDialog title={editingFarm ? "Edit Farm Photo" : "Add Farm Photo"} onClose={() => setShowFarmModal(false)} watch={farmForm}
+          footer={requestClose => (
+            <div className="adm-actions">
+              <button type="button" className="adm-btn" onClick={requestClose}>Cancel</button>
+              <button type="button" className="adm-btn primary" onClick={saveFarmPhoto} disabled={!farmForm.imageUrl || farmUploading}>
+                {editingFarm ? "Save Changes" : "Add Photo"}
+              </button>
+            </div>
+          )}>
 
           {/* Photo preview */}
           {farmForm.imageUrl && (
@@ -1922,23 +1994,20 @@ export default function AdminPage() {
             <input value={farmForm.description} onChange={e => setFarmForm(f => ({ ...f, description: e.target.value }))} placeholder="e.g. Sun-drenched fields in Pune" style={inputStyle} />
           </div>
 
-          <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-            <button onClick={() => setShowFarmModal(false)} style={{ padding: "10px 20px", background: "#f3f4f6", color: "#374151", border: "none", borderRadius: "9px", cursor: "pointer", fontWeight: 600 }}>Cancel</button>
-            <button onClick={saveFarmPhoto} disabled={!farmForm.imageUrl || farmUploading}
-              style={{ padding: "10px 24px", background: !farmForm.imageUrl || farmUploading ? "#86efac" : "#2d8a4e", color: "#fff", border: "none", borderRadius: "9px", cursor: !farmForm.imageUrl || farmUploading ? "not-allowed" : "pointer", fontWeight: 700, opacity: !farmForm.imageUrl || farmUploading ? 0.7 : 1 }}>
-              {editingFarm ? "Save Changes" : "Add Photo"}
-            </button>
-          </div>
-        </Modal>
+        </AdminDialog>
       )}
 
       {/* ── Testimonial Modal ── */}
       {showTestiModal && (
-        <Modal onClose={() => setShowTestiModal(false)}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800, color: "#111827" }}>{editingTesti ? "Edit Testimonial" : "Add Testimonial"}</h2>
-            <button onClick={() => setShowTestiModal(false)} style={{ background: "none", border: "none", fontSize: "20px", cursor: "pointer", color: "#6b7280" }}>✕</button>
-          </div>
+        <AdminDialog title={editingTesti ? "Edit Testimonial" : "Add Testimonial"} onClose={() => setShowTestiModal(false)} watch={testiForm}
+          footer={requestClose => (
+            <div className="adm-actions">
+              <button type="button" className="adm-btn" onClick={requestClose}>Cancel</button>
+              <button type="button" className="adm-btn primary" onClick={saveTestimonial} disabled={!testiForm.name || !testiForm.message}>
+                {editingTesti ? "Save Changes" : "Add Testimonial"}
+              </button>
+            </div>
+          )}>
 
           {/* Avatar preview */}
           {testiForm.avatarUrl && (
@@ -2044,23 +2113,20 @@ export default function AdminPage() {
             </label>
           </div>
 
-          <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-            <button onClick={() => setShowTestiModal(false)} style={{ padding: "10px 20px", background: "#f3f4f6", color: "#374151", border: "none", borderRadius: "9px", cursor: "pointer", fontWeight: 600 }}>Cancel</button>
-            <button onClick={saveTestimonial} disabled={!testiForm.name || !testiForm.message}
-              style={{ padding: "10px 24px", background: !testiForm.name || !testiForm.message ? "#86efac" : "#2d8a4e", color: "#fff", border: "none", borderRadius: "9px", cursor: !testiForm.name || !testiForm.message ? "not-allowed" : "pointer", fontWeight: 700, opacity: !testiForm.name || !testiForm.message ? 0.7 : 1 }}>
-              {editingTesti ? "Save Changes" : "Add Testimonial"}
-            </button>
-          </div>
-        </Modal>
+        </AdminDialog>
       )}
 
       {/* ── Category Modal ── */}
       {showCatModal && (
-        <Modal onClose={() => setShowCatModal(false)}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800, color: "#111827" }}>{editingStaticKey ? "Edit Default Category" : editingCat ? "Edit Category" : "Add Category"}</h2>
-            <button onClick={() => setShowCatModal(false)} style={{ background: "none", border: "none", fontSize: "20px", cursor: "pointer", color: "#6b7280" }}>✕</button>
-          </div>
+        <AdminDialog title={editingStaticKey ? "Edit Default Category" : editingCat ? "Edit Category" : "Add Category"} onClose={() => setShowCatModal(false)} watch={catForm}
+          footer={requestClose => (
+            <div className="adm-actions">
+              <button type="button" className="adm-btn" onClick={requestClose}>Cancel</button>
+              <button type="button" className="adm-btn primary" onClick={saveCatEntry} disabled={catUploading}>
+                {editingStaticKey || editingCat ? "Save Changes" : "Add Category"}
+              </button>
+            </div>
+          )}>
 
           {/* Image upload */}
           <div style={{ marginBottom: "14px" }}>
@@ -2103,39 +2169,38 @@ export default function AdminPage() {
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-            <button onClick={() => setShowCatModal(false)} style={{ padding: "10px 20px", background: "#f3f4f6", color: "#374151", border: "none", borderRadius: "9px", cursor: "pointer", fontWeight: 600 }}>Cancel</button>
-            <button onClick={saveCatEntry} disabled={catUploading}
-              style={{ padding: "10px 24px", background: catUploading ? "#86efac" : "#2d8a4e", color: "#fff", border: "none", borderRadius: "9px", cursor: catUploading ? "not-allowed" : "pointer", fontWeight: 700 }}>
-              {editingStaticKey || editingCat ? "Save Changes" : "Add Category"}
-            </button>
-          </div>
-        </Modal>
+        </AdminDialog>
       )}
 
       {/* ── User Modal ── */}
       {showUserModal && (
-        <Modal onClose={() => setShowUserModal(false)}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800, color: "#111827" }}>{editingUser ? "Edit User" : "Add User"}</h2>
-            <button onClick={() => setShowUserModal(false)} style={{ background: "none", border: "none", fontSize: "20px", cursor: "pointer", color: "#6b7280" }}>✕</button>
-          </div>
-
+        <AdminDialog title={editingUser ? "Edit User" : "Add User"} onClose={() => setShowUserModal(false)} watch={userForm} busy={userSaving}
+          footer={requestClose => (
+            <div className="adm-actions">
+              <button type="button" className="adm-btn" onClick={requestClose}>Cancel</button>
+              <button type="button" className="adm-btn primary" onClick={saveUser} disabled={userSaving}>
+                {userSaving ? "Saving…" : editingUser ? "Save Changes" : "Add User"}
+              </button>
+            </div>
+          )}>
+          {/* No browser autofill: the admin's own saved login must never land in a customer's form.
+              autoComplete off + "new-password", and field names that don't look like a login form. */}
+          <form autoComplete="off" onSubmit={e => e.preventDefault()} data-user-form>
           <Field label="Full Name" required>
-            <input style={inputStyle} value={userForm.name} onChange={e => setUserForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Rahul Sharma" />
+            <input style={inputStyle} name="qf-customer-name" autoComplete="off" value={userForm.name} onChange={e => setUserForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Rahul Sharma" />
           </Field>
           <Field label="Email" required>
-            <input style={inputStyle} type="email" value={userForm.email} onChange={e => setUserForm(f => ({ ...f, email: e.target.value }))} placeholder="user@example.com" />
+            <input style={inputStyle} type="email" name="qf-customer-email" autoComplete="off" inputMode="email" autoCapitalize="none" spellCheck={false} value={userForm.email} onChange={e => setUserForm(f => ({ ...f, email: e.target.value }))} placeholder="user@example.com" />
           </Field>
           <Field label="Phone">
-            <input style={inputStyle} type="tel" value={userForm.phone} onChange={e => setUserForm(f => ({ ...f, phone: e.target.value }))} placeholder="10-digit mobile number" />
+            <input style={inputStyle} type="tel" name="qf-customer-mobile" autoComplete="off" inputMode="tel" value={userForm.phone} onChange={e => setUserForm(f => ({ ...f, phone: e.target.value }))} placeholder="10-digit mobile number" />
           </Field>
           <Field label={editingUser ? "New Password (leave blank to keep current)" : "Password"} required={!editingUser}>
-            <input style={inputStyle} type="password" value={userForm.password} onChange={e => setUserForm(f => ({ ...f, password: e.target.value }))} placeholder={editingUser ? "Leave blank to keep current" : "Set a password"} />
+            <input style={inputStyle} type="password" name="qf-customer-new-password" autoComplete="new-password" value={userForm.password} onChange={e => setUserForm(f => ({ ...f, password: e.target.value }))} placeholder={editingUser ? "Leave blank to keep current" : "Set a password"} />
           </Field>
           <Field label="Status">
             <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-              <button onClick={() => setUserForm(f => ({ ...f, isActive: !f.isActive }))}
+              <button type="button" onClick={() => setUserForm(f => ({ ...f, isActive: !f.isActive }))}
                 style={{ width: "52px", height: "28px", borderRadius: "14px", border: "none", cursor: "pointer", background: userForm.isActive ? "#2d8a4e" : "#d1d5db", position: "relative", transition: "background .2s" }}>
                 <span style={{ position: "absolute", top: "3px", left: userForm.isActive ? "26px" : "3px", width: "22px", height: "22px", borderRadius: "50%", background: "#fff", transition: "left .2s", boxShadow: "0 1px 4px rgba(0,0,0,.2)" }} />
               </button>
@@ -2144,15 +2209,8 @@ export default function AdminPage() {
           </Field>
 
           {userFormErr && <div style={{ background: "#fef2f2", color: "#ef4444", borderRadius: "8px", padding: "9px 14px", fontSize: "13px", marginBottom: "12px" }}>{userFormErr}</div>}
-
-          <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "1rem" }}>
-            <button onClick={() => setShowUserModal(false)} style={{ padding: "10px 20px", background: "#f3f4f6", color: "#374151", border: "none", borderRadius: "9px", cursor: "pointer", fontWeight: 600 }}>Cancel</button>
-            <button onClick={saveUser} disabled={userSaving}
-              style={{ padding: "10px 24px", background: userSaving ? "#86efac" : "#2d8a4e", color: "#fff", border: "none", borderRadius: "9px", cursor: userSaving ? "not-allowed" : "pointer", fontWeight: 700 }}>
-              {userSaving ? "Saving…" : editingUser ? "Save Changes" : "Add User"}
-            </button>
-          </div>
-        </Modal>
+          </form>
+        </AdminDialog>
       )}
 
       {/* ── Invoice preview ── */}

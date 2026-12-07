@@ -1,40 +1,19 @@
 "use client";
 // The list behind a KPI tile: orders (Revenue / Orders / Avg order value) or customers (Customers /
 // New / Repeat), from GET /api/admin/dashboard/orders. Also exports Sheet, the dashboard's modal shell.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { inr, dayText, rangeText, weekdayDayText, errorText, type KpiList, type OrderRowData, type PeriodCustomer } from "./periods";
 import { INK, INK2, INK3 } from "./charts";
 import { englishSlotLabel } from "../../lib/deliverySlots";
 import CustomerName from "../CustomerName";
+import AdminDialog from "../AdminDialog";
 
+/** The dashboard's popup: the shared admin popup (header, ✕, backdrop, Esc, full-screen on phones) at 640px. */
 export function Sheet({ title, titleNode, sub, onClose, children }: { title: string; titleNode?: ReactNode; sub?: string; onClose: () => void; children: ReactNode }) {
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const onCloseRef = useRef(onClose);
-  useEffect(() => { onCloseRef.current = onClose; });
-  useEffect(() => { // focus the close button on open; Esc closes; focus returns to the opener
-    const back = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCloseRef.current(); };
-    window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("keydown", onKey); back?.focus?.(); };
-  }, []);
   return (
-    <>
-      <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", zIndex: 900 }} />
-      <div role="dialog" aria-modal="true" aria-label={title}
-        style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: "min(640px, 94vw)", maxHeight: "88vh", overflowY: "auto",
-          background: "#fff", borderRadius: 16, padding: "1.2rem 1.2rem 1.4rem", zIndex: 1000, boxShadow: "0 24px 60px rgba(0,0,0,.25)", boxSizing: "border-box" }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 12 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: INK, overflowWrap: "anywhere" }}>{titleNode ?? title}</h2>
-            {sub && <div style={{ fontSize: 12.5, color: INK3, marginTop: 2 }}>{sub}</div>}
-          </div>
-          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close"
-            style={{ border: "none", background: "#f3f4f6", borderRadius: 8, width: 34, height: 34, fontSize: 18, cursor: "pointer", color: INK2, flexShrink: 0 }}>×</button>
-        </div>
-        {children}
-      </div>
-    </>
+    <AdminDialog title={titleNode ?? title} label={title} subtitle={sub} onClose={onClose} width="min(640px, 94vw)">
+      {children}
+    </AdminDialog>
   );
 }
 

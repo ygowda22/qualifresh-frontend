@@ -220,23 +220,23 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
   }
 
   return (
-    <div className="oe-root" role="presentation">
+    <div className="oe-root adm-root" role="presentation">
       <style>{ORDER_PANEL_CSS}</style>
-      <div className="oe-backdrop" onClick={requestClose} />
-      <div ref={panelRef} className="oe-panel" role="dialog" aria-modal="true" aria-labelledby="oe-title" onKeyDown={onKeyDown} style={sheetStyle}>
-        <div className="oe-head">
+      <div className="oe-backdrop adm-backdrop" onClick={requestClose} />
+      <div ref={panelRef} className="oe-panel adm-panel wide" role="dialog" aria-modal="true" aria-labelledby="oe-title" onKeyDown={onKeyDown} style={sheetStyle}>
+        <div className="oe-head adm-head">
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="oe-title" ref={titleRef} tabIndex={-1} style={{ margin: 0, fontSize: "17px", fontWeight: 800, color: "#111827", outline: "none" }}>
+            <h2 id="oe-title" ref={titleRef} tabIndex={-1} className="adm-title">
               Edit order <span style={{ color: "#2d8a4e" }}>{order.orderNumber}</span>
             </h2>
-            <div style={{ fontSize: "12.5px", color: "#6b7280", marginTop: "3px", overflowWrap: "anywhere" }}>
+            <div className="adm-sub">
               <CustomerName name={customer} english={order.nameEnglish} style={{ color: "#374151" }} originalStyle={{ color: "#9ca3af" }} />{deliveryLabel ? ` · Delivery: ${deliveryLabel}` : ""}
             </div>
           </div>
-          <button type="button" className="oe-x" onClick={requestClose} aria-label="Close edit order panel">✕</button>
+          <button type="button" className="oe-x adm-x" onClick={requestClose} aria-label="Close edit order panel">✕</button>
         </div>
 
-        <div className="oe-body">
+        <div className="oe-body adm-body">
           <section className="oe-sec" aria-label="Dates" data-edit-dates>
             <div style={{ fontSize: "12px", color: "#6b7280", marginBottom: "10px" }}>
               <span style={{ fontWeight: 700, color: "#374151" }}>Order date: </span>
@@ -330,7 +330,7 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
           {itemsEditable && <ProductSearch products={products} onPick={addProduct} />}
         </div>
 
-        <div className="oe-foot">
+        <div className="oe-foot adm-foot">
           <div style={{ display: "grid", gridTemplateColumns: "1fr auto", rowGap: "3px", fontSize: "13px", color: "#374151", marginBottom: "10px" }} aria-live="polite">
             <span>Subtotal</span><span data-summary="subtotal">{rupees(before.subtotal)} → <strong>{rupees(after.subtotal)}</strong></span>
             <span>Delivery</span><span data-summary="delivery">{before.deliveryCharge === 0 ? "FREE" : rupees(before.deliveryCharge)} → <strong>{after.deliveryCharge === 0 ? "FREE" : rupees(after.deliveryCharge)}</strong></span>
@@ -343,15 +343,15 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
             </div>
           )}
           {askDiscard ? (
-            <div role="alertdialog" aria-label="Discard changes?" style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ flex: 1, fontSize: "13.5px", fontWeight: 700, color: "#111827" }}>Discard changes?</span>
-              <button type="button" className="oe-btn" style={{ background: "#f3f4f6", color: "#374151" }} onClick={() => setAskDiscard(false)} autoFocus>Keep editing</button>
-              <button type="button" className="oe-btn" style={{ background: "#fef2f2", color: "#ef4444" }} onClick={() => finish(onClose)}>Discard</button>
+            <div role="alertdialog" aria-label="Discard changes?" className="adm-ask">
+              <span>Discard changes?</span>
+              <button type="button" className="adm-btn" onClick={() => setAskDiscard(false)} autoFocus>Keep editing</button>
+              <button type="button" className="adm-btn danger" onClick={() => finish(onClose)}>Discard</button>
             </div>
           ) : (
-            <div style={{ display: "flex", gap: "10px" }}>
-              <button type="button" className="oe-btn" style={{ flex: 1, background: "#f3f4f6", color: "#374151" }} onClick={requestClose}>Cancel</button>
-              <button type="button" className="oe-btn" style={{ flex: 2, background: saveEnabled ? "#2d8a4e" : "#e5e7eb", color: saveEnabled ? "#fff" : "#9ca3af" }} onClick={save} disabled={!saveEnabled} aria-label="Save order changes">
+            <div className="adm-actions">
+              <button type="button" className="adm-btn" onClick={requestClose}>Cancel</button>
+              <button type="button" className="adm-btn primary" style={saveEnabled ? undefined : { background: "#e5e7eb", color: "#9ca3af", opacity: 1 }} onClick={save} disabled={!saveEnabled} aria-label="Save order changes">
                 {saving ? "Saving…" : "Save"}
               </button>
             </div>

@@ -189,19 +189,19 @@ export default function NewOrderPanel({ products, deliveryCfg, token, onClose, o
 
   const fieldClass = (k: string) => `oe-input${err(k) ? " err" : ""}`;
   return (
-    <div className="oe-root" role="presentation">
+    <div className="oe-root adm-root" role="presentation">
       <style>{ORDER_PANEL_CSS}</style>
-      <div className="oe-backdrop" onClick={requestClose} />
-      <div ref={panelRef} className="oe-panel" role="dialog" aria-modal="true" aria-labelledby="no-title" onKeyDown={onKeyDown} style={sheetStyle} data-new-order>
-        <div className="oe-head">
+      <div className="oe-backdrop adm-backdrop" onClick={requestClose} />
+      <div ref={panelRef} className="oe-panel adm-panel wide" role="dialog" aria-modal="true" aria-labelledby="no-title" onKeyDown={onKeyDown} style={sheetStyle} data-new-order>
+        <div className="oe-head adm-head">
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="no-title" ref={titleRef} tabIndex={-1} style={{ margin: 0, fontSize: "17px", fontWeight: 800, color: "#111827", outline: "none" }}>Add order</h2>
-            <div style={{ fontSize: "12.5px", color: "#6b7280", marginTop: "3px" }}>For an order received by WhatsApp or phone. No message is sent to the customer.</div>
+            <h2 id="no-title" ref={titleRef} tabIndex={-1} className="adm-title">Add order</h2>
+            <div className="adm-sub">For an order received by WhatsApp or phone. No message is sent to the customer.</div>
           </div>
-          <button type="button" className="oe-x" onClick={requestClose} aria-label="Close new order panel">✕</button>
+          <button type="button" className="oe-x adm-x" onClick={requestClose} aria-label="Close new order panel">✕</button>
         </div>
 
-        <div className="oe-body">
+        <div className="oe-body adm-body">
           {/* ── Customer ── */}
           <section className="oe-sec" aria-labelledby="no-cust">
             <h3 id="no-cust" className="oe-sec-h">Customer</h3>
@@ -373,7 +373,7 @@ export default function NewOrderPanel({ products, deliveryCfg, token, onClose, o
           </section>
         </div>
 
-        <div className="oe-foot">
+        <div className="oe-foot adm-foot">
           <div style={{ display: "grid", gridTemplateColumns: "1fr auto", rowGap: "3px", fontSize: "13px", color: "#374151", marginBottom: "10px" }} aria-live="polite">
             <span>Subtotal</span><span data-summary="subtotal">{rupees(totals.subtotal)}</span>
             <span>Delivery</span><span data-summary="delivery">{lines.length && totals.deliveryCharge === 0 ? "FREE" : rupees(totals.deliveryCharge)}</span>
@@ -383,15 +383,15 @@ export default function NewOrderPanel({ products, deliveryCfg, token, onClose, o
             <div role="alert" style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "8px", padding: "9px 12px", fontSize: "12.5px", color: "#dc2626", marginBottom: "10px" }} data-form-error>{error}</div>
           )}
           {askDiscard ? (
-            <div role="alertdialog" aria-label="Discard this order?" style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ flex: 1, fontSize: "13.5px", fontWeight: 700, color: "#111827" }}>Discard this order?</span>
-              <button type="button" className="oe-btn" style={{ background: "#f3f4f6", color: "#374151" }} onClick={() => setAskDiscard(false)} autoFocus>Keep editing</button>
-              <button type="button" className="oe-btn" style={{ background: "#fef2f2", color: "#ef4444" }} onClick={() => finish(onClose)}>Discard</button>
+            <div role="alertdialog" aria-label="Discard this order?" className="adm-ask">
+              <span>Discard this order?</span>
+              <button type="button" className="adm-btn" onClick={() => setAskDiscard(false)} autoFocus>Keep editing</button>
+              <button type="button" className="adm-btn danger" onClick={() => finish(onClose)}>Discard</button>
             </div>
           ) : (
-            <div style={{ display: "flex", gap: "10px" }}>
-              <button type="button" className="oe-btn" style={{ flex: 1, background: "#f3f4f6", color: "#374151" }} onClick={requestClose}>Cancel</button>
-              <button type="button" className="oe-btn" style={{ flex: 2, background: saving ? "#e5e7eb" : "#2d8a4e", color: saving ? "#9ca3af" : "#fff" }} onClick={create} disabled={saving} aria-label="Create order" data-create>
+            <div className="adm-actions">
+              <button type="button" className="adm-btn" onClick={requestClose}>Cancel</button>
+              <button type="button" className="adm-btn primary" style={saving ? { background: "#e5e7eb", color: "#9ca3af", opacity: 1 } : undefined} onClick={create} disabled={saving} aria-label="Create order" data-create>
                 {saving ? "Creating…" : "Create order"}
               </button>
             </div>

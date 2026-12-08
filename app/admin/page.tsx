@@ -149,6 +149,9 @@ export default function AdminPage() {
   const [salesTarget, setSalesTarget]           = useState<number | null | undefined>(undefined); // undefined = not loaded
   const [salesTargetInput, setSalesTargetInput] = useState("");
   const [salesTargetSaving, setSalesTargetSaving] = useState(false);
+  const [nudgeSig, setNudgeSig]                 = useState<string | undefined>(undefined); // undefined = not loaded
+  const [nudgeSigInput, setNudgeSigInput]       = useState("");
+  const [nudgeSigSaving, setNudgeSigSaving]     = useState(false);
   const [farmPhotos, setFarmPhotos]     = useState<FarmPhoto[]>(DEFAULT_FARM_PHOTOS);
   const [showFarmModal, setShowFarmModal] = useState(false);
   const [editingFarm, setEditingFarm]   = useState<FarmPhoto | null>(null);
@@ -720,6 +723,33 @@ export default function AdminPage() {
       showToast(`✗ Could not save the target: ${(err instanceof Error && err.message) || "network error"}`, false);
     } finally {
       setSalesTargetSaving(false);
+    }
+  }
+
+  // Nudge signature (last lines of the Dashboard WhatsApp nudge): GET/PUT /api/admin/nudge-signature, default "Rohit".
+  useEffect(() => {
+    if (!token || tab !== "settings") return;
+    let off = false;
+    fetch(`${API}/api/admin/nudge-signature`, { headers: authHeaders() })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!off && d && typeof d.nudgeSignature === "string") { setNudgeSig(d.nudgeSignature); setNudgeSigInput(d.nudgeSignature); } })
+      .catch(() => {});
+    return () => { off = true; };
+  }, [token, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function saveNudgeSig() {
+    const value = nudgeSigInput.trim();
+    if (!value || value.length > 40) { showToast("✗ Enter a signature of 1 to 40 characters", false); return; }
+    setNudgeSigSaving(true);
+    try {
+      const r = await fetch(`${API}/api/admin/nudge-signature`, { method: "PUT", headers: authHeaders(), body: JSON.stringify({ nudgeSignature: value }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.message || `Save failed (${r.status})`);
+      setNudgeSig(d.nudgeSignature); setNudgeSigInput(d.nudgeSignature);
+      showToast(`✓ Nudge signature set to "${d.nudgeSignature}"`);
+    } catch (err) {
+      showToast(`✗ Could not save the signature: ${(err instanceof Error && err.message) || "network error"}`, false);
+    } finally {
+      setNudgeSigSaving(false);
     }
   }
 
@@ -1664,6 +1694,29 @@ export default function AdminPage() {
               </div>
               <div style={{ marginTop: "8px", fontSize: "12px", color: "#6b7280" }}>
                 {salesTarget === undefined ? "Loading…" : salesTarget ? `Current target: ₹${salesTarget.toLocaleString("en-IN")} per month` : "No target set"}
+              </div>
+            </div>
+
+            {/* ── Nudge Signature Card ── */}
+            <div className="qf-target-card" style={{ background: "#fff", borderRadius: "16px", padding: "1.8rem", boxShadow: "0 2px 12px rgba(0,0,0,.06)", marginBottom: "1.5rem", border: "1px solid #f1f5f9" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
+                <span style={{ fontSize: "22px" }}>✍️</span>
+                <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 800, color: "#111827" }}>Nudge signature</h2>
+              </div>
+              <p style={{ margin: "0 0 12px", fontSize: "13px", color: "#6b7280", lineHeight: 1.7 }}>
+                The name at the end of the Dashboard&apos;s WhatsApp Nudge message, above &quot;QualiFresh&quot;. Saved when you press Save.
+              </p>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                <input type="text" maxLength={40} placeholder="e.g. Rohit" aria-label="Nudge signature" autoComplete="off"
+                  value={nudgeSigInput} onChange={e => setNudgeSigInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter") saveNudgeSig(); }}
+                  style={{ ...inputStyle, width: "220px", maxWidth: "100%" }} disabled={nudgeSig === undefined || nudgeSigSaving} />
+                <button type="button" onClick={() => saveNudgeSig()} disabled={nudgeSig === undefined || nudgeSigSaving}
+                  style={{ padding: "9px 18px", background: "#2d8a4e", color: "#fff", border: "none", borderRadius: "9px", fontWeight: 700, fontSize: "13.5px", cursor: nudgeSigSaving ? "wait" : "pointer" }}>
+                  {nudgeSigSaving ? "Saving…" : "Save"}
+                </button>
+              </div>
+              <div style={{ marginTop: "8px", fontSize: "12px", color: "#6b7280" }}>
+                {nudgeSig === undefined ? "Loading…" : `Current signature: ${nudgeSig}`}
               </div>
             </div>
 

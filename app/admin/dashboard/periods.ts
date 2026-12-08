@@ -100,7 +100,7 @@ export interface Change { value: number; previous: number; changePct: number | n
 export interface ProductRow { id: string; name: string; category: string; quantity: number; weighedKg: number; revenue: number; orders: number; isProduct: boolean; unit: string; qtyText: string; sharePct: number }
 export interface CustomerSummary { key: string; name: string; nameEnglish?: string; city: string; oneOff?: boolean } // name = as typed; nameEnglish = admin display
 export interface PeriodCustomer extends CustomerSummary { orders: number; revenue: number; isNew: boolean; firstOrder: string | null; ordersEver: number; lastOrder?: string | null }
-export interface WinBackRow extends CustomerSummary { orders: number; lastOrder: string; daysSince: number; spent: number; usual: string[]; nudgeText: string | null; nudgeUrl: string | null }
+export interface WinBackRow extends CustomerSummary { orders: number; lastOrder: string; daysSince: number; spent: number; usual: string[]; nudgeText: string | null; nudgeUrl: string | null; orderedToday?: boolean }
 export interface PackingRow { id: string; name: string; quantity: number; weighedKg: number; orders: number; isProduct: boolean; unit: string; qtyText: string }
 export interface Packing { date: string; label: string; isToday: boolean; orders: number; rows: PackingRow[] }
 export interface OrderRowData { id: string; orderNumber: string; date: string; customer: string; customerEnglish?: string; customerKey: string; city: string; status: string; amount: number; items: number; deliveryDay?: string; deliveryDate?: string; deliverySlot?: string }

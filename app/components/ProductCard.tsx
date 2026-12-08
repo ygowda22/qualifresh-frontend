@@ -9,14 +9,16 @@
 //   products — .p-card* classes (PRODUCTS_CARD_CSS); <p> name; size label only if set; category falls
 //              back to the raw key; 15px cart icon.
 // Shared by both: out of stock (stock 0, lib/stock) → red label + image fade + "Out of Stock" button;
-// ordering paused (admin Settings, lib/storeSettings) → the grey "Ordering paused" box, no Add/stepper.
+// ordering paused (admin Settings, lib/storeSettings) → the grey "Ordering paused" box, no Add/stepper;
+// NEW tag (lib/newTag) → gold "NEW" pill top-left on the image, hidden while out of stock.
 import type { CSSProperties } from "react";
 import { cldImg } from "../lib/img";
 import { isOutOfStock, OutOfStockLabel, OUT_OF_STOCK_IMG_STYLE } from "../lib/stock";
+import { NewLabel } from "../lib/newTag";
 
 export interface ProductCardProduct {
   _id: string; name: string; price: number; imageUrl?: string; category: string;
-  quantityLabel?: string; stock?: number; priceUnit?: string;
+  quantityLabel?: string; stock?: number; priceUnit?: string; newUntil?: string | null;
 }
 
 /** Card CSS for the "products" variant — each page using it includes this in its <style>. */
@@ -110,6 +112,7 @@ function HomeCard({ product: p, categoryLabel, categoryColor, qty, wished, onTog
         )}
         <div style={{ position: "absolute", inset: 0, background: "linear-gradient(0deg,rgba(0,0,0,.2) 0%,transparent 55%)" }} />
         {soldOut && <OutOfStockLabel />}
+        <NewLabel product={p} />
         <button onClick={(e) => { e.stopPropagation(); onToggleWish(); }}
           title={wished ? "Remove from wishlist" : "Add to wishlist"}
           style={{ position: "absolute", top: "8px", right: "8px", background: "rgba(255,255,255,0.92)", border: "none", borderRadius: "50%", width: "30px", height: "30px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontSize: "16px", boxShadow: "0 1px 4px rgba(0,0,0,.15)", transition: "transform .15s", padding: 0 }}
@@ -166,6 +169,7 @@ function ProductsCard({ product: p, categoryLabel, categoryColor, qty, wished, o
         )}
         <div className="p-card-overlay" />
         {soldOut && <OutOfStockLabel />}
+        <NewLabel product={p} />
         <button className="p-wish-btn"
           onClick={(e) => { e.stopPropagation(); onToggleWish(); }}
           title={wished ? "Remove from wishlist" : "Add to wishlist"}>

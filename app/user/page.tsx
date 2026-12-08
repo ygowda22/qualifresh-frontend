@@ -18,7 +18,7 @@ interface Order {
   orderedAt?: string; // orders entered by the shop for a phone/WhatsApp order: when the customer ordered
 }
 interface Address { id: string; label: string; line1: string; city: string; pincode?: string; }
-interface WishProd { _id: string; name: string; price: number; imageUrl?: string; category: string; quantityLabel?: string; stock?: number; priceUnit?: string; }
+interface WishProd { _id: string; name: string; price: number; imageUrl?: string; category: string; quantityLabel?: string; stock?: number; priceUnit?: string; newUntil?: string | null; }
 
 const STATUS_COLORS: Record<string, string> = {
   pending: "#f59e0b", confirmed: "#3b82f6", out_for_delivery: "#8b5cf6",

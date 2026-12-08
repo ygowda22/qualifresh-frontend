@@ -475,7 +475,7 @@ export default function SalesDashboard({ apiBase, token, onUnauthorized, statusC
                           </button>
                           {c.nudgeUrl ? <a href={c.nudgeUrl} target="_blank" rel="noopener noreferrer" title={c.nudgeText ?? undefined}
                             style={{ flexShrink: 0, background: "#16a34a", color: "#fff", borderRadius: 8, padding: "7px 12px", fontSize: 12.5, fontWeight: 700, textDecoration: "none" }}>Nudge</a>
-                            : <span style={{ fontSize: 11.5, color: INK3 }}>no phone</span>}
+                            : <span style={{ fontSize: 11.5, color: INK3 }}>{c.orderedToday ? "ordered today" : "no phone"}</span>}
                         </div>
                       );
                     })}

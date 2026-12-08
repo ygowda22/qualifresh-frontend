@@ -17,6 +17,7 @@ const InvoicePreview = lazy(() => import("./invoice/InvoicePreview"));
 import { siteConfig } from "../../src/config/site";
 import { cldImg } from "../lib/img";
 import { useOrderingEnabled, setOrderingEnabledLocal } from "../lib/storeSettings";
+import { showNewTag, newTagOn, newUntilText, newUntilPreview, NewMarker } from "../lib/newTag";
 import SalesDashboard from "./dashboard/SalesDashboard";
 
 const API = "/backend";
@@ -556,7 +557,7 @@ export default function AdminPage() {
 
   function openAddProduct() {
     setEditProd(null);
-    setProdForm({ name: "", slug: "", category: "other", description: "", quantityLabel: "", unit: "gm", price: "", priceUnit: "per_unit", stock: "", isImported: false, isActive: true, imageUrl: "" });
+    setProdForm({ name: "", slug: "", category: "other", description: "", quantityLabel: "", unit: "gm", price: "", priceUnit: "per_unit", stock: "", isImported: false, isActive: true, imageUrl: "", showNewTag: true });
     setSlugTouched(false);
     setUploadError(null);
     setShowProdModal(true);
@@ -564,7 +565,7 @@ export default function AdminPage() {
 
   function openEditProduct(p: any) {
     setEditProd(p);
-    setProdForm({ ...p, price: String(p.price), stock: String(p.stock) });
+    setProdForm({ ...p, price: String(p.price), stock: String(p.stock), showNewTag: newTagOn(p) });
     setSlugTouched(true);
     setUploadError(null);
     setShowProdModal(true);
@@ -657,7 +658,8 @@ export default function AdminPage() {
         await fetch(`${API}/api/products/${editProd._id}`, {
           method: "PUT",
           headers: authHeaders(),
-          body: JSON.stringify({ ...prodForm, imageUrl: url, imagePublicId: publicId, price: Number(prodForm.price), stock: Number(prodForm.stock) }),
+          // NEW tag tickbox left out: it is only applied by "Save Changes"
+          body: JSON.stringify({ ...prodForm, showNewTag: undefined, imageUrl: url, imagePublicId: publicId, price: Number(prodForm.price), stock: Number(prodForm.stock) }),
         });
       }
       localStorage.setItem("qf_products_updated", Date.now().toString());
@@ -1432,7 +1434,7 @@ export default function AdminPage() {
                         <tr key={p._id} style={{ borderTop: "1px solid #f1f5f9", opacity: p.isActive ? 1 : 0.55, background: p.isActive ? undefined : "#fffbeb" }}>
                           <td style={{ padding: "10px 14px" }}><ProductThumb key={imgKey + "-" + p._id} url={p.imageUrl} /></td>
                           <td style={{ padding: "10px 14px", overflowWrap: "anywhere" }}>
-                            <div style={{ fontWeight: 600, color: "#111827" }}>{p.name}</div>
+                            <div style={{ fontWeight: 600, color: "#111827" }}>{p.name}{showNewTag(p) && <NewMarker newUntil={p.newUntil} />}</div>
                             <div style={{ fontSize: "11px", color: "#9ca3af" }}>{p.slug}</div>
                           </td>
                           <td style={{ padding: "10px 14px", color: "#6b7280", textTransform: "capitalize", overflowWrap: "anywhere" }}>{p.category}</td>
@@ -1460,7 +1462,7 @@ export default function AdminPage() {
                       <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
                         <ProductThumb key={imgKey + "-" + p._id} url={p.imageUrl} />
                         <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-                          <div style={{ fontWeight: 600, color: "#111827", fontSize: "13.5px" }}>{p.name}</div>
+                          <div style={{ fontWeight: 600, color: "#111827", fontSize: "13.5px" }}>{p.name}{showNewTag(p) && <NewMarker newUntil={p.newUntil} />}</div>
                           <div style={{ fontSize: "11px", color: "#9ca3af" }}>{p.slug}</div>
                           <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", marginTop: "6px", fontSize: "12.5px", color: "#6b7280" }}>
                             <span style={{ textTransform: "capitalize" }}>{p.category}</span>
@@ -1938,13 +1940,24 @@ export default function AdminPage() {
           <Field label="Description">
             <textarea value={prodForm.description || ""} onChange={e => setProdForm((f: any) => ({ ...f, description: e.target.value }))} rows={2} style={{ ...inputStyle, resize: "vertical" }} />
           </Field>
-          <div style={{ display: "flex", gap: "16px", marginBottom: "16px" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", marginBottom: "16px" }}>
             <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", cursor: "pointer" }}>
               <input type="checkbox" checked={prodForm.isImported || false} onChange={e => setProdForm((f: any) => ({ ...f, isImported: e.target.checked }))} /> Imported
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", cursor: "pointer" }}>
               <input type="checkbox" checked={prodForm.isActive !== false} onChange={e => setProdForm((f: any) => ({ ...f, isActive: e.target.checked }))} /> Active
             </label>
+            <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px 8px", fontSize: "13px" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer" }}>
+                <input type="checkbox" data-new-tag-box checked={!!prodForm.showNewTag} onChange={e => setProdForm((f: typeof prodForm) => ({ ...f, showNewTag: e.target.checked }))} /> Show NEW tag
+              </label>
+              {prodForm.showNewTag && (
+                <span data-new-until translate="no" style={{ fontSize: "12px", color: "#6b7280" }}>
+                  NEW until {newUntilText(editProd && newTagOn(editProd) ? editProd.newUntil : newUntilPreview())}
+                  {Number(prodForm.stock) === 0 && prodForm.stock !== "" && <span style={{ color: "#b45309" }}> (hidden while out of stock)</span>}
+                </span>
+              )}
+            </div>
           </div>
         </AdminDialog>
       )}

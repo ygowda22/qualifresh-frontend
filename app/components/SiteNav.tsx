@@ -8,6 +8,8 @@ import { useCart } from "../context/CartContext";
 import { cldImg } from "../lib/img";
 import { useDeliverySlots, slotValue, slotOptionText, slotPayload, slotValueText, isSlotError } from "../lib/deliverySlots";
 import { useOrderingEnabled, refreshOrderingEnabled, isOrderingPausedResponse, ORDERING_PAUSED_MESSAGE, ORDERING_PAUSED_BANNER, PAUSED_BANNER_STYLE } from "../lib/storeSettings";
+import { rememberReviewOrder } from "../lib/reviewDevice";
+import ReviewPrompt from "./ReviewPrompt";
 
 interface Props { activePage?: "about-us" | "our-farms" | "products" | "contact"; }
 interface Product { _id: string; name: string; price: number; slug: string; imageUrl?: string; category: string; quantityLabel?: string; stock?: number; }
@@ -385,6 +387,7 @@ export default function SiteNav({ activePage }: Props) {
       setCkOrderNum(d.orderNumber);
       setCartStep(4);
       setCart({});
+      try { rememberReviewOrder(d.orderNumber, d.reviewToken); } catch { /* reviews only: never affects the order */ }
     } catch { setCkError("Network error. Please try again."); }
     finally { setCkLoading(false); }
   }
@@ -411,6 +414,7 @@ export default function SiteNav({ activePage }: Props) {
       setCart({});
       setWaPopupOpen(false);
       closeCart();
+      try { rememberReviewOrder(d.orderNumber, d.reviewToken); } catch { /* reviews only: never affects the order */ }
     } catch { setWaError("Network error. Please try again."); }
     finally { setWaLoading(false); }
   }
@@ -1044,6 +1048,9 @@ export default function SiteNav({ activePage }: Props) {
           </div>
         </>
       )}
+
+      {/* ── Customer reviews: small "How was your order?" sheet (never over the cart / popups; not on /checkout) ── */}
+      <ReviewPrompt suppressed={showCart || waPopupOpen || showContactModal} raised={cartEnabled && cartCount > 0 && !showCart} />
 
       {/* ── Floating mail button (visible on all SiteNav pages) ── */}
       <button onClick={() => setShowContactModal(true)} title={`Email Support: ${siteConfig.email}`}

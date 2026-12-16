@@ -6,6 +6,7 @@ import NewOrderPanel from "./NewOrderPanel";
 import AdminActionButton from "./AdminActionButton";
 import CustomerName from "./CustomerName";
 import AdminDialog from "./AdminDialog";
+import ReviewsTab, { type ReviewRow } from "./reviews/ReviewsTab";
 import { slugify, slugOwner } from "./slug";
 import { matchesUser } from "./userSearch";
 import { listText, isWeighed, type ProductUnitInfo } from "../lib/orderItemText";
@@ -35,7 +36,8 @@ const DEFAULT_FARM_PHOTOS: FarmPhoto[] = [];
 
 // ── Testimonials ─────────────────────────────────────────────────────────────
 interface TestimonialImage { url: string; alt: string; }
-interface Testimonial { id: string; name: string; role: string; message: string; rating: number; avatarUrl: string; images: TestimonialImage[]; location: string; isActive: boolean; sortOrder: number; }
+interface Testimonial { id: string; name: string; role: string; message: string; rating: number; avatarUrl: string; images: TestimonialImage[]; location: string; isActive: boolean; sortOrder: number;
+  verified?: boolean; orderNumber?: string; } // made from a customer review (Reviews → Approve)
 const DEFAULT_TESTIMONIALS: Testimonial[] = [];
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -115,7 +117,7 @@ function Field({ label, required, children }: { label: string; required?: boolea
 }
 const inputStyle: React.CSSProperties = { width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1.5px solid #e5e7eb", fontSize: "13.5px", boxSizing: "border-box", background: "#fff", color: "#111827" };
 
-const ADMIN_TABS = ["dashboard", "orders", "products", "users", "settings"] as const;
+const ADMIN_TABS = ["dashboard", "orders", "products", "users", "reviews", "settings"] as const;
 type AdminTab = typeof ADMIN_TABS[number];
 
 /** Keep the first visible row in view when the page size changes. */
@@ -181,6 +183,13 @@ export default function AdminPage() {
   const [testiUploadError, setTestiUploadError] = useState<string | null>(null);
   const [testiUploading, setTestiUploading]     = useState(false);
   const testiFileRef = useRef<HTMLInputElement>(null);
+
+  // ── Customer reviews ──────────────────────────────────────────────────────
+  const [reviewBadge, setReviewBadge]           = useState(0);  // to approve + private feedback not followed up
+  const [reviewsReload, setReviewsReload]       = useState(0);  // bump → the Reviews tab reloads
+  const [approvingReview, setApprovingReview]   = useState<ReviewRow | null>(null); // testimonial popup in "approve" mode
+  const [askForReviews, setAskForReviews]       = useState<boolean | undefined>(undefined); // Settings switch; undefined = not loaded
+  const [askSaving, setAskSaving]               = useState(false);
 
   function copyText(text: string, key: string) {
     navigator.clipboard.writeText(text).then(() => {
@@ -363,9 +372,65 @@ export default function AdminPage() {
       .then(r => r.ok ? r.json() : null)
       .then((data: any[]) => {
         if (!data || !Array.isArray(data)) return;
-        setTestimonials(data.map(t => ({ id: t._id, name: t.name, role: t.role, message: t.message, rating: t.rating, avatarUrl: t.avatarUrl, images: t.images || [], location: t.location, isActive: t.isActive, sortOrder: t.sortOrder })));
+        setTestimonials(data.map(t => ({ id: t._id, name: t.name, role: t.role, message: t.message, rating: t.rating, avatarUrl: t.avatarUrl, images: t.images || [], location: t.location, isActive: t.isActive, sortOrder: t.sortOrder,
+          ...(t.verified ? { verified: true, orderNumber: t.orderNumber } : {}) })));
       })
       .catch(() => {});
+  }
+
+  // ── Customer reviews: menu badge, Settings switch, approve / hide ─────────
+  function loadReviewBadge() {
+    fetch(`${API}/api/admin/reviews/count`, { headers: authHeaders(), cache: "no-store" })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d && typeof d.badge === "number") setReviewBadge(d.badge); })
+      .catch(() => {});
+  }
+  useEffect(() => { if (token) loadReviewBadge(); }, [token, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!token || tab !== "settings") return;
+    let off = false;
+    fetch(`${API}/api/admin/reviews/settings`, { headers: authHeaders(), cache: "no-store" })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!off && d && typeof d.askForReviews === "boolean") setAskForReviews(d.askForReviews); })
+      .catch(() => {});
+    return () => { off = true; };
+  }, [token, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Saved on the server immediately (like the ordering switch); reverts if it fails.
+  async function toggleAskForReviews() {
+    if (askSaving || askForReviews === undefined) return;
+    const next = !askForReviews;
+    setAskSaving(true); setAskForReviews(next);
+    try {
+      const r = await fetch(`${API}/api/admin/reviews/settings`, { method: "PUT", headers: authHeaders(), body: JSON.stringify({ askForReviews: next }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || typeof d.askForReviews !== "boolean") throw new Error(d.message || `Save failed (${r.status})`);
+      setAskForReviews(d.askForReviews);
+      showToast(d.askForReviews ? "✓ Customers will be asked for reviews" : "✓ Customers won't be asked for reviews");
+    } catch (err) {
+      setAskForReviews(!next);
+      showToast(`✗ Could not change the setting: ${(err instanceof Error && err.message) || "network error"}`, false);
+    } finally { setAskSaving(false); }
+  }
+  /** Reviews → Approve: the usual testimonial popup, pre-filled; message + stars are the customer's (read-only). */
+  function openApproveReview(r: ReviewRow) {
+    setEditingTesti(null);
+    setApprovingReview(r);
+    setTestiForm({ name: r.displayName, role: "", message: r.text, rating: r.rating, avatarUrl: "", images: [], location: r.city, isActive: true, sortOrder: 0 });
+    setTestiUploadError(null);
+    setShowTestiModal(true);
+  }
+  /** Published → Hide: the testimonial's Active switch off (same save as the Edit popup). */
+  async function hideTestimonial(id: string) {
+    const t = testimonials.find(x => x.id === id);
+    if (!t) return;
+    const body = { name: t.name, role: t.role, message: t.message, rating: t.rating, avatarUrl: t.avatarUrl, images: t.images, location: t.location, isActive: false, sortOrder: t.sortOrder };
+    try {
+      const r = await fetch(`${API}/api/testimonials/${id}`, { method: "PUT", headers: authHeaders(), body: JSON.stringify(body) });
+      if (!r.ok) throw new Error();
+      setTestimonials(prev => prev.map(x => (x.id === id ? { ...x, isActive: false } : x)));
+      showToast("✓ Hidden from the website");
+      loadReviewBadge();
+    } catch { showToast("✗ Could not hide it — is the backend running?", false); }
   }
 
   async function loadOrders() {
@@ -842,6 +907,7 @@ export default function AdminPage() {
 
   // ── Testimonial helpers ───────────────────────────────────────────────────
   function openTestiModal(t?: Testimonial) {
+    setApprovingReview(null);
     if (t) { setEditingTesti(t); setTestiForm({ name: t.name, role: t.role, message: t.message, rating: t.rating, avatarUrl: t.avatarUrl, images: t.images || [], location: t.location, isActive: t.isActive, sortOrder: t.sortOrder }); }
     else { setEditingTesti(null); setTestiForm({ name: "", role: "", message: "", rating: 5, avatarUrl: "", images: [], location: "", isActive: true, sortOrder: 0 }); }
     setTestiUploadError(null);
@@ -850,13 +916,27 @@ export default function AdminPage() {
 
   async function saveTestimonial() {
     if (!testiForm.name || !testiForm.message) { setTestiUploadError("Name and message are required."); return; }
+    if (approvingReview) { // Reviews → Approve: the server makes the testimonial from the review
+      try {
+        const r = await fetch(`${API}/api/admin/reviews/${approvingReview.id}/approve`, { method: "POST", headers: authHeaders(), body: JSON.stringify(testiForm) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.message || `Save failed (${r.status})`);
+        setTestimonials(prev => [...prev, { id: d._id, name: d.name, role: d.role, message: d.message, rating: d.rating, avatarUrl: d.avatarUrl, images: d.images || [], location: d.location, isActive: d.isActive, sortOrder: d.sortOrder, verified: true, orderNumber: d.orderNumber }]);
+        setShowTestiModal(false); setApprovingReview(null);
+        setReviewsReload(n => n + 1); loadReviewBadge();
+        showToast(d.isActive ? "✓ Approved — now on the website" : "✓ Approved (inactive)");
+      } catch (err) {
+        showToast(`✗ Could not approve: ${(err instanceof Error && err.message) || "network error"}`, false);
+      }
+      return;
+    }
     try {
       let updated: Testimonial[];
       if (editingTesti) {
         const r = await fetch(`${API}/api/testimonials/${editingTesti.id}`, { method: "PUT", headers: authHeaders(), body: JSON.stringify(testiForm) });
         if (!r.ok) throw new Error("Save failed");
         const saved = await r.json();
-        updated = testimonials.map(t => t.id === editingTesti.id ? { id: saved._id, ...testiForm } : t);
+        updated = testimonials.map(t => t.id === editingTesti.id ? { ...t, id: saved._id, ...testiForm, message: saved.message, rating: saved.rating } : t); // verified ones keep the customer's words
       } else {
         const r = await fetch(`${API}/api/testimonials`, { method: "POST", headers: authHeaders(), body: JSON.stringify(testiForm) });
         if (!r.ok) throw new Error("Save failed");
@@ -1055,8 +1135,14 @@ export default function AdminPage() {
     { id: "orders",    icon: "📦", label: "Orders"    },
     { id: "products",  icon: "🥬", label: "Products"  },
     { id: "users",     icon: "👥", label: "Users"     },
+    { id: "reviews",   icon: "⭐", label: "Reviews"   },
     { id: "settings",  icon: "⚙️",  label: "Settings"  },
   ] as const;
+  // testimonial popup for a customer review (approving, or editing a verified one): message + stars read-only
+  const customerWords = !!approvingReview || !!editingTesti?.verified;
+  // small count on the Reviews menu item: reviews to approve + private feedback not followed up
+  const navBadge = (id: string) => id === "reviews" && reviewBadge > 0
+    ? <span className="admin-nav-badge" aria-label={`${reviewBadge} waiting`}>{reviewBadge > 99 ? "99+" : reviewBadge}</span> : null;
 
   const filteredOrders = orders.filter(o => {
     const matchStatus = orderFilter === "all" || o.status === orderFilter;
@@ -1115,6 +1201,8 @@ export default function AdminPage() {
         .admin-sidebar-logo{display:block}
         .admin-sidebar-nav{flex:1;padding:1rem 0.8rem}
         .admin-mobile-nav{display:none}
+        .admin-nav-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;margin-left:auto;border-radius:9px;background:#ef4444;color:#fff;font-size:10.5px;font-weight:800;line-height:1;box-sizing:border-box}
+        .admin-mobile-nav .admin-nav-badge{position:absolute;top:-6px;right:-12px;margin:0;min-width:16px;height:16px;font-size:9.5px;padding:0 4px}
         .admin-main{flex:1;min-width:0;overflow:auto;padding:2rem}
         .admin-section{scroll-margin-top:72px}
         .admin-list-table{display:block}
@@ -1179,7 +1267,7 @@ export default function AdminPage() {
           {navItems.map(item => (
             <button key={item.id} onClick={() => setTab(item.id as AdminTab)}
               style={{ width: "100%", display: "flex", alignItems: "center", gap: "10px", padding: "10px 12px", borderRadius: "10px", border: "none", background: tab === item.id ? "rgba(163,230,53,0.15)" : "transparent", color: tab === item.id ? "#a3e635" : "rgba(255,255,255,0.6)", cursor: "pointer", fontSize: "13.5px", fontWeight: tab === item.id ? 700 : 400, marginBottom: "4px", textAlign: "left" }}>
-              <span style={{ fontSize: "17px" }}>{item.icon}</span> {item.label}
+              <span style={{ fontSize: "17px" }}>{item.icon}</span> {item.label}{navBadge(item.id)}
             </button>
           ))}
         </nav>
@@ -1196,7 +1284,7 @@ export default function AdminPage() {
           <button key={item.id} className="admin-mobile-nav-btn"
             onClick={() => setTab(item.id as AdminTab)}
             style={{ color: tab === item.id ? "#a3e635" : "rgba(255,255,255,0.55)", borderBottomColor: tab === item.id ? "#a3e635" : "transparent" }}>
-            <span style={{ fontSize: "18px" }}>{item.icon}</span>
+            <span style={{ fontSize: "18px", position: "relative" }}>{item.icon}{navBadge(item.id)}</span>
             {item.label}
           </button>
         ))}
@@ -1619,6 +1707,14 @@ export default function AdminPage() {
           </div>
         )}
 
+        {/* ── REVIEWS (customer reviews) ── */}
+        {tab === "reviews" && token && (
+          <ReviewsTab apiBase={API} token={token} onUnauthorized={logout} testimonials={testimonials} reloadKey={reviewsReload}
+            onApprove={openApproveReview} onCounts={setReviewBadge} toast={showToast}
+            onEditTestimonial={id => { const t = testimonials.find(x => x.id === id); if (t) openTestiModal(t); }}
+            onHideTestimonial={hideTestimonial} />
+        )}
+
         {/* ── SETTINGS ── */}
         {tab === "settings" && (
           <div>
@@ -1717,6 +1813,42 @@ export default function AdminPage() {
               </div>
               <div style={{ marginTop: "8px", fontSize: "12px", color: "#6b7280" }}>
                 {nudgeSig === undefined ? "Loading…" : `Current signature: ${nudgeSig}`}
+              </div>
+            </div>
+
+            {/* ── Customer Reviews Switch Card ── */}
+            <div data-reviews-setting style={{ background: "#fff", borderRadius: "16px", padding: "1.8rem", boxShadow: "0 2px 12px rgba(0,0,0,.06)", marginBottom: "1.5rem", border: "1px solid #f1f5f9" }}>
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "1.5rem", flexWrap: "wrap" }}>
+                <div style={{ flex: 1, minWidth: "220px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
+                    <span style={{ fontSize: "22px" }}>⭐</span>
+                    <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 800, color: "#111827" }}>Ask customers for reviews</h2>
+                  </div>
+                  <p style={{ margin: 0, fontSize: "13px", color: "#6b7280", lineHeight: 1.7 }}>
+                    When <strong>ON</strong>, a customer who visits the website within 5 days of a Delivered order sees a small &quot;How was your order?&quot; card, once per order. When <strong>OFF</strong>, no card is shown. &quot;Rate this order&quot; in My Orders always works. Saved at once.
+                  </p>
+                  <div style={{ marginTop: "10px" }}>
+                    <span style={{ fontSize: "12px", padding: "3px 10px", borderRadius: "20px", fontWeight: 700, background: askForReviews ? "#f0fdf4" : "#f3f4f6", color: askForReviews ? "#16a34a" : "#6b7280" }}>
+                      {askForReviews === undefined ? "Loading…" : askForReviews ? "✓ Asking customers for reviews" : "Not asking customers"}
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px" }}>
+                  <button type="button" role="switch" aria-checked={!!askForReviews} aria-label="Ask customers for reviews"
+                    onClick={toggleAskForReviews} disabled={askSaving || askForReviews === undefined}
+                    style={{
+                      width: "64px", height: "34px", borderRadius: "17px", border: "none", cursor: askSaving ? "wait" : "pointer",
+                      background: askForReviews ? "linear-gradient(135deg,#2d8a4e,#16a34a)" : "#d1d5db",
+                      position: "relative", transition: "background 0.3s", boxShadow: askForReviews ? "0 2px 12px rgba(45,138,78,0.4)" : "none",
+                    }}>
+                    <span style={{
+                      position: "absolute", top: "3px", left: askForReviews ? "33px" : "3px",
+                      width: "28px", height: "28px", borderRadius: "50%", background: "#fff",
+                      boxShadow: "0 1px 4px rgba(0,0,0,0.22)", transition: "left 0.25s cubic-bezier(.4,0,.2,1)",
+                    }} />
+                  </button>
+                  <span style={{ fontSize: "11px", color: "#6b7280", fontWeight: 600 }}>{askForReviews ? "ON" : "OFF"}</span>
+                </div>
               </div>
             </div>
 
@@ -2065,12 +2197,15 @@ export default function AdminPage() {
 
       {/* ── Testimonial Modal ── */}
       {showTestiModal && (
-        <AdminDialog title={editingTesti ? "Edit Testimonial" : "Add Testimonial"} onClose={() => setShowTestiModal(false)} watch={testiForm}
+        <AdminDialog title={approvingReview ? "Approve review" : editingTesti ? "Edit Testimonial" : "Add Testimonial"}
+          subtitle={approvingReview ? <span style={{ color: "#2d8a4e", fontWeight: 700 }}>✓ Verified order · {approvingReview.orderNumber}</span>
+            : editingTesti?.verified ? <span style={{ color: "#2d8a4e", fontWeight: 700 }}>✓ Verified order{editingTesti.orderNumber ? ` · ${editingTesti.orderNumber}` : ""}</span> : undefined}
+          onClose={() => { setShowTestiModal(false); setApprovingReview(null); }} watch={testiForm}
           footer={requestClose => (
             <div className="adm-actions">
               <button type="button" className="adm-btn" onClick={requestClose}>Cancel</button>
               <button type="button" className="adm-btn primary" onClick={saveTestimonial} disabled={!testiForm.name || !testiForm.message}>
-                {editingTesti ? "Save Changes" : "Add Testimonial"}
+                {approvingReview ? "Approve & save" : editingTesti ? "Save Changes" : "Add Testimonial"}
               </button>
             </div>
           )}>
@@ -2156,16 +2291,23 @@ export default function AdminPage() {
           </div>
 
           <div style={{ marginBottom: "10px" }}>
+            {customerWords ? (<>
+              <label htmlFor="testi-msg" style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#374151", marginBottom: "4px" }}>Message <span style={{ color: "#9ca3af", fontWeight: 400 }}>(the customer&apos;s own words, can&apos;t be changed)</span></label>
+              <textarea id="testi-msg" value={testiForm.message} readOnly rows={5}
+                style={{ ...inputStyle, resize: "vertical" as const, fontFamily: "inherit", background: "#f9fafb", color: "#374151" }} />
+            </>) : (<>
             <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#374151", marginBottom: "4px" }}>Message <span style={{ color: "#9ca3af", fontWeight: 400 }}>({testiForm.message.length}/220 · 15–30 words works best)</span></label>
             <textarea value={testiForm.message} onChange={e => setTestiForm(f => ({ ...f, message: e.target.value.slice(0, 220) }))}
               placeholder="What did the customer say?" rows={3}
               style={{ ...inputStyle, resize: "vertical" as const, fontFamily: "inherit" }} />
+            </>)}
           </div>
 
           <div style={{ display: "flex", gap: "10px", marginBottom: "16px", alignItems: "flex-end" }}>
             <div style={{ flex: 1 }}>
               <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#374151", marginBottom: "4px" }}>Rating</label>
-              <select value={testiForm.rating} onChange={e => setTestiForm(f => ({ ...f, rating: Number(e.target.value) }))} style={inputStyle}>
+              <select value={testiForm.rating} onChange={e => setTestiForm(f => ({ ...f, rating: Number(e.target.value) }))} disabled={customerWords}
+                title={customerWords ? "The customer's own rating" : undefined} style={customerWords ? { ...inputStyle, background: "#f9fafb" } : inputStyle}>
                 {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>{"★".repeat(n)}{"☆".repeat(5 - n)}</option>)}
               </select>
             </div>

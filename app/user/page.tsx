@@ -8,6 +8,7 @@ import { qtyText, isWeighed, linePaise, inr2, type ProductUnitInfo } from "../li
 import ProductCard, { PRODUCTS_CARD_CSS } from "../components/ProductCard";
 import { mergeCategoryData, type Category } from "../lib/categories";
 import { useOrderingEnabled } from "../lib/storeSettings";
+import { RateOrderDialog, StarsShown } from "../components/ReviewPrompt";
 
 interface UserData { name: string; email: string; token: string; phone?: string; createdAt?: string; }
 interface OrderItem { name: string; quantity: number; price: number; productId?: string | null; weightKg?: number | null; }
@@ -16,6 +17,7 @@ interface Order {
   deliveryCharge: number; deliveryAddress: string; deliverySlot: string;
   items: OrderItem[]; createdAt: string;
   orderedAt?: string; // orders entered by the shop for a phone/WhatsApp order: when the customer ordered
+  deliveryDate?: string; // "YYYY-MM-DD" (India), orders from Dec 2026 on
 }
 interface Address { id: string; label: string; line1: string; city: string; pincode?: string; }
 interface WishProd { _id: string; name: string; price: number; imageUrl?: string; category: string; quantityLabel?: string; stock?: number; priceUnit?: string; newUntil?: string | null; }
@@ -32,6 +34,13 @@ const STATUS_LABELS: Record<string, string> = {
 function fmtDate(d: string) {
   return new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 }
+// "Wed, 9 Dec" for the review form: the delivery date, else the order date (India time)
+function reviewDayText(o: Order): string {
+  const d = o.deliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(o.deliveryDate) ? new Date(`${o.deliveryDate}T12:00:00+05:30`) : new Date(o.orderedAt || o.createdAt);
+  if (isNaN(d.getTime())) return "";
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short" }).formatToParts(d).map(x => [x.type, x.value]));
+  return `${p.weekday}, ${p.day} ${p.month}`;
+}
 
 export default function UserPage() {
   const router = useRouter();
@@ -42,6 +51,8 @@ export default function UserPage() {
   const [orders, setOrders]             = useState<Order[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [productUnits, setProductUnits] = useState<Map<string, ProductUnitInfo>>(() => new Map()); // units for weighed lines
+  const [ratings, setRatings]           = useState<Record<string, number>>({}); // customer reviews: orderId → stars
+  const [rateOrder, setRateOrder]       = useState<Order | null>(null);
   const [activeSection, setActiveSection] = useState<"orders" | "profile" | "addresses" | "wishlist">(() => {
     const seg = pathname?.split("/").pop() ?? "";
     return (["orders", "addresses", "wishlist", "profile"].includes(seg) ? seg : "profile") as "orders" | "profile" | "addresses" | "wishlist";
@@ -107,9 +118,19 @@ export default function UserPage() {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         credentials: "include",
       });
-      if (r.ok) { const d = await r.json(); setOrders(d.orders || d || []); loadUnitsIfWeighed(d.orders || d || []); }
+      if (r.ok) { const d = await r.json(); setOrders(d.orders || d || []); loadUnitsIfWeighed(d.orders || d || []); loadRatings(token); }
     } catch { /* ignore */ }
     finally { setOrdersLoading(false); }
+  }
+
+  // Customer reviews: stars of rated orders (separate call; the order list itself is unchanged)
+  async function loadRatings(token: string) {
+    try {
+      const r = await fetch("/backend/api/reviews/my", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (Array.isArray(d?.ratings)) setRatings(Object.fromEntries(d.ratings.map((x: { orderId: string; rating: number }) => [x.orderId, x.rating])));
+    } catch { /* ratings are optional: no stars / buttons stay as they are */ }
   }
 
   async function loadUnitsIfWeighed(list: Order[]) {
@@ -494,6 +515,12 @@ ${PRODUCTS_CARD_CSS}
                               })}
                             </div>
                             {order.deliveryAddress && <p style={{ fontSize: "11.5px", color: "#9ca3af", margin: 0 }}>📍 {order.deliveryAddress}</p>}
+                            {order.status === "delivered" && (ratings[order._id]
+                              ? <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#6b7280" }}><StarsShown rating={ratings[order._id]} /> Your rating</div>
+                              : <button type="button" onClick={() => setRateOrder(order)} className="up-rate-btn"
+                                  style={{ marginTop: "8px", minHeight: "36px", padding: "6px 12px", borderRadius: "8px", border: "1.5px solid #e5e7eb", background: "#fff", color: "#374151", fontSize: "12.5px", fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
+                                  ☆ Rate this order
+                                </button>)}
                           </div>
                           <div className="up-order-amount" style={{ textAlign: "right", flexShrink: 0 }}>
                             <div style={{ fontWeight: 800, fontSize: "16px", color: "#111827" }}>₹{order.total}</div>
@@ -510,6 +537,11 @@ ${PRODUCTS_CARD_CSS}
                   <p style={{ marginTop: "1.2rem", fontSize: "12.5px", color: "#6b7280", lineHeight: 1.6 }}>
                     Orders placed from your account will appear here, whether you checked out by email or WhatsApp.
                   </p>
+                )}
+                {rateOrder && (
+                  <RateOrderDialog orderId={rateOrder._id} dayText={reviewDayText(rateOrder)}
+                    items={(rateOrder.items ?? []).slice(0, 3).map(i => i.name)} more={Math.max(0, (rateOrder.items ?? []).length - 3)}
+                    onRated={n => setRatings(prev => ({ ...prev, [rateOrder._id]: n }))} onClose={() => setRateOrder(null)} />
                 )}
               </div>
             </div>

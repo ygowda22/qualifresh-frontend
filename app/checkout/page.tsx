@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { siteConfig } from "../../src/config/site";
 import { useDeliverySlots, slotValue, slotOptionText, slotPayload, slotValueText, isSlotError } from "../lib/deliverySlots";
 import { useOrderingEnabled, refreshOrderingEnabled, isOrderingPausedResponse, ORDERING_PAUSED_MESSAGE } from "../lib/storeSettings";
+import { rememberReviewOrder } from "../lib/reviewDevice";
 
 const { delivery: DEL } = siteConfig;
 const PRICES_CHANGED_MSG = "Some prices have changed. Please review your cart.";
@@ -109,6 +110,7 @@ export default function CheckoutPage() {
       const empty = "{}";
       localStorage.setItem("qf_cart", empty);
       window.dispatchEvent(new StorageEvent("storage", { key: "qf_cart", newValue: empty }));
+      try { rememberReviewOrder(d.orderNumber, d.reviewToken); } catch { /* reviews only: never affects the order */ }
     } catch { setApiError("Network error. Please try again."); }
     finally { setSubmitting(false); }
   }
@@ -134,6 +136,7 @@ export default function CheckoutPage() {
       const empty = "{}";
       localStorage.setItem("qf_cart", empty);
       window.dispatchEvent(new StorageEvent("storage", { key: "qf_cart", newValue: empty }));
+      try { rememberReviewOrder(d.orderNumber, d.reviewToken); } catch { /* reviews only: never affects the order */ }
     } catch { setApiError("Network error. Please try again."); }
     finally { setSubmitting(false); }
   }

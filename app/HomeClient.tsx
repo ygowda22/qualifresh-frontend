@@ -71,6 +71,10 @@ function QFLogo({ height = 44, dark }: { height?: number; dark?: boolean }) {
 }
 
 const PER_PAGE = siteConfig.productsPerPage;
+// Testimonials over 220 characters (customer reviews, up to 500) show the first 200 + "…" and "Read more".
+// Manually added testimonials are at most 220, so they look exactly as before.
+const TESTI_SHORT = 220;
+const TESTI_PREVIEW = 200;
 
 interface HomeClientProps {
   initialProducts:     any[];
@@ -124,6 +128,8 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
   const [showCatRightArrow, setShowCatRightArrow] = useState(false);
   const [wishlist, setWishlist]             = useState<string[]>([]);
   const [testimonials]                      = useState<any[]>(initialTestimonials);
+  const [testiOpen, setTestiOpen]           = useState<string | null>(null); // card whose long review is opened ("Read more")
+  const testiOpenRef                        = useRef(false);
   const testiTrackRef                       = useRef<HTMLDivElement>(null);
   const testiViewportRef                    = useRef<HTMLDivElement>(null);
   const testiCardMetricsRef                 = useRef({ cardW: 280, gap: 16 });
@@ -377,36 +383,31 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
     return () => ro.disconnect();
   }, []);
 
-  // ── Testimonials: horizontal auto-scroll carousel ─────────────────────────
-  // Every ~3.5s, scrolls forward by exactly one visible "set" (perView cards),
-  // wrapping seamlessly via a duplicated card list. Paused on desktop hover
-  // and while the lightbox is open; on mobile/tablet, briefly paused during a
-  // manual swipe (never on hover, since touch devices don't hover) so it
-  // doesn't fight the user's own scroll gesture.
+  // ── Testimonials: always ONE row ──────────────────────────────────────────
+  // More cards than fit (3 desktop / 2 tablet / 1 mobile) → auto-slide: every ~3.5s scroll forward by one
+  // visible set, wrapping seamlessly over three copies of the list (works for any count, e.g. 4 on
+  // desktop or 2 on mobile). Paused on desktop hover, while the lightbox or a "Read more" card is open,
+  // and briefly during a manual swipe. As many cards as fit, or fewer → one centred row, no sliding.
+  const testiSliding = !testiReducedMotion && testimonials.length > testiPerView;
+  const testiOverflowing = testimonials.length > testiPerView; // reduced motion: swipe only
   useEffect(() => {
     const el = testiTrackRef.current;
-    if (!el || testiReducedMotion || testimonials.length === 0) return;
+    if (!el || !testiSliding) return;
+    const n = testimonials.length;
     const id = window.setInterval(() => {
       const trackEl = testiTrackRef.current;
-      if (!trackEl || testiPausedRef.current) return;
+      if (!trackEl || testiPausedRef.current || testiOpenRef.current) return;
       const { cardW, gap } = testiCardMetricsRef.current;
-      const setWidth = (cardW + gap) * testiPerView;
-      const halfWidth = trackEl.scrollWidth / 2;
-      if (halfWidth <= 0) return;
-      const next = trackEl.scrollLeft + setWidth;
+      const unit = cardW + gap, loop = unit * n;
+      if (loop <= 0) return;
+      const jump = (left: number) => { trackEl.style.scrollBehavior = "auto"; trackEl.scrollLeft = left; trackEl.style.scrollBehavior = ""; };
+      if (trackEl.scrollLeft >= loop - 2) jump(trackEl.scrollLeft - loop); // a manual swipe went into the copies
+      const next = trackEl.scrollLeft + unit * testiPerView;
       trackEl.scrollTo({ left: next, behavior: "smooth" });
-      if (next >= halfWidth - 2) {
-        window.setTimeout(() => {
-          const trackEl2 = testiTrackRef.current;
-          if (!trackEl2) return;
-          trackEl2.style.scrollBehavior = "auto";
-          trackEl2.scrollLeft = next - halfWidth;
-          trackEl2.style.scrollBehavior = "";
-        }, 500);
-      }
+      if (next >= loop - 2) window.setTimeout(() => { if (testiTrackRef.current === trackEl) jump(next - loop); }, 600);
     }, 3500);
     return () => window.clearInterval(id);
-  }, [testiReducedMotion, testimonials.length, testiPerView]);
+  }, [testiSliding, testimonials.length, testiPerView]);
 
   // Mouse-drag-to-scroll for desktop only — touch already scrolls natively via
   // overflow-x, so touch pointer events are ignored here and left untouched.
@@ -490,21 +491,42 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
     );
   }
 
-  function renderTestiCard(t: any, key: string, ariaHidden: boolean, fixedWidth = false) {
+  function toggleTestiOpen(key: string) {
+    const next = testiOpen === key ? null : key;
+    testiOpenRef.current = next !== null;
+    setTestiOpen(next);
+  }
+
+  // Card height follows its content; the row makes all cards as tall as the tallest (flex stretch).
+  // Stars + name stay together at the bottom, so there is never a big gap between them.
+  function renderTestiCard(t: any, key: string, ariaHidden: boolean) {
     const hasImages = Array.isArray(t.images) && t.images.length > 0;
+    // Customer reviews can be up to 500 characters: over 220 → "…Read more", opened inside the card
+    const msg: string = typeof t.message === "string" ? t.message : "";
+    const isLong = Array.from(msg).length > TESTI_SHORT;
+    const isOpen = isLong && testiOpen === key;
+    const shownMsg = isLong && !isOpen ? Array.from(msg).slice(0, TESTI_PREVIEW).join("").trimEnd() + "…" : msg;
     return (
-      <div key={key} aria-hidden={ariaHidden || undefined} className="testi-card" style={{ display: "flex", flexDirection: "column", background: "#fff", borderRadius: "16px", boxShadow: "0 4px 20px rgba(0,0,0,0.06)", overflow: "hidden", height: "380px", scrollSnapAlign: fixedWidth ? "start" : undefined, flex: fixedWidth ? "0 0 280px" : undefined }}>
+      <div key={key} aria-hidden={ariaHidden || undefined} className="testi-card" style={{ display: "flex", flexDirection: "column", background: "#fff", borderRadius: "16px", boxShadow: "0 4px 20px rgba(0,0,0,0.06)", overflow: "hidden" }}>
         {hasImages && renderTestiPhotoBand(t)}
-        <div style={{ padding: "16px 18px", display: "flex", flexDirection: "column", flex: 1, minHeight: 0, justifyContent: hasImages ? undefined : "center" }}>
+        <div style={{ padding: "16px 18px", display: "flex", flexDirection: "column", flex: 1 }}>
           {!hasImages && <span aria-hidden="true" style={{ fontFamily: "Georgia, serif", fontSize: "38px", lineHeight: 0.4, color: "#B6D68A", display: "block", marginBottom: "10px" }}>&ldquo;</span>}
           <p style={{
-            fontSize: hasImages ? "14.5px" : "16px", color: "#173404", lineHeight: hasImages ? 1.55 : 1.65, fontFamily: "Georgia, serif", margin: "0 0 10px",
-            display: "-webkit-box", WebkitLineClamp: 6, WebkitBoxOrient: "vertical" as const, overflow: "hidden",
-          }}>&ldquo;{t.message}&rdquo;</p>
+            fontSize: hasImages ? "14.5px" : "16px", color: "#173404", lineHeight: hasImages ? 1.55 : 1.65, fontFamily: "Georgia, serif", margin: isLong ? "0 0 4px" : "0 0 12px",
+            overflowWrap: "anywhere",
+          }}>&ldquo;{isOpen ? msg : shownMsg}&rdquo;</p>
+          {isLong && (
+            <button type="button" onClick={() => toggleTestiOpen(key)} aria-expanded={isOpen} tabIndex={ariaHidden ? -1 : undefined}
+              className="testi-readmore"
+              style={{ alignSelf: "flex-start", background: "none", border: "none", padding: "2px 0", margin: "0 0 12px", color: "#2d8a4e", fontWeight: 700, fontSize: "13px", cursor: "pointer", fontFamily: "inherit" }}>
+              {isOpen ? "Show less" : "Read more"}
+            </button>
+          )}
+          <div style={{ marginTop: "auto" }}>
           <div style={{ color: "#f59e0b", fontSize: "13px", marginBottom: "10px" }}>
             {"★".repeat(t.rating || 5)}{"☆".repeat(5 - (t.rating || 5))}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "auto" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             {t.avatarUrl ? (
               <Image unoptimized src={cldImg(t.avatarUrl, 150, 150, "face")} alt={t.name} width={36} height={36} style={{ borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
                 onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
@@ -514,7 +536,13 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 600, fontSize: "13px", color: "#173404" }}>{t.name}</div>
               <div style={{ fontSize: "12px", color: "#5f5e5a" }}>{[t.role, t.location].filter(Boolean).join(" · ")}</div>
+              {t.verified === true && (
+                <div className="testi-verified" style={{ display: "inline-flex", alignItems: "center", gap: "4px", marginTop: "3px", fontSize: "11px", fontWeight: 700, color: "#2d8a4e" }}>
+                  <span aria-hidden="true">✓</span> Verified order
+                </div>
+              )}
             </div>
+          </div>
           </div>
         </div>
       </div>
@@ -713,7 +741,10 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
         .cat-scroll-wrap::-webkit-scrollbar-thumb{background:#2d8a4e;border-radius:4px}
         .testi-track-static{scrollbar-width:none}
         .testi-track-static::-webkit-scrollbar{display:none}
-        .testi-marquee-track .testi-card{flex:0 0 var(--card-w,280px);scroll-snap-align:start}
+        .testi-marquee-wrap{--card-w:calc((100% - 32px) / 3);--card-gap:16px}
+        @media(max-width:1024px){.testi-marquee-wrap{--card-w:calc((100% - 16px) / 2)}}
+        @media(max-width:768px){.testi-marquee-wrap{--card-w:100%;--card-gap:12px}}
+        .testi-marquee-track .testi-card{flex:0 0 var(--card-w,280px);min-width:0;scroll-snap-align:start}
         .testi-marquee-track{scroll-snap-type:x mandatory}
         .testi-marquee-track:active{cursor:grabbing}
         .testi-photo-tile{transition:filter .15s,transform .15s}
@@ -1058,21 +1089,11 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
               <h2 className="section-heading" style={{ fontSize: "clamp(1.6rem,3vw,2.2rem)", fontWeight: 800, color: "#0f1a0f", margin: "0 0 10px", letterSpacing: "-0.02em" }}>Loved by <span style={{ color: "#2d8a4e" }}>Pune &amp; Mumbai</span> Homes</h2>
             </div>
 
-            {testiReducedMotion || testimonials.length < testiPerView + 2 ? (
-              testiReducedMotion ? (
-                <div className="testi-track-static" style={{ display: "flex", gap: "16px", overflowX: "auto", scrollSnapType: "x mandatory", WebkitOverflowScrolling: "touch", paddingBottom: "10px" }}>
-                  {testimonials.map((t: any) => renderTestiCard(t, t._id, false, true))}
-                </div>
-              ) : (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", justifyContent: "center" }}>
-                  {testimonials.map((t: any) => renderTestiCard(t, t._id, false, true))}
-                </div>
-              )
-            ) : (
               <div ref={testiViewportRef} className="testi-marquee-wrap" style={{ overflow: "hidden", width: "100%" }}>
                 <div
                   ref={testiTrackRef}
                   className="testi-marquee-track testi-track-static"
+                  data-testi-mode={testiSliding ? "slide" : testiOverflowing ? "swipe" : "row"}
                   onMouseEnter={() => { testiPausedRef.current = true; }}
                   onMouseLeave={() => { if (!testiLightboxOpenRef.current) testiPausedRef.current = false; }}
                   onTouchStart={() => { testiPausedRef.current = true; }}
@@ -1085,11 +1106,13 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
                   onPointerMove={testiPointerMove}
                   onPointerUp={testiPointerUp}
                   onPointerCancel={testiPointerUp}
-                  style={{ display: "flex", gap: "var(--card-gap,16px)", overflowX: "auto", WebkitOverflowScrolling: "touch", cursor: "grab" }}>
-                  {[...testimonials, ...testimonials].map((t: any, i: number) => renderTestiCard(t, `${t._id}-${i}`, i >= testimonials.length))}
+                  style={{ display: "flex", flexWrap: "nowrap", alignItems: "stretch", gap: "var(--card-gap,16px)", padding: "4px 0 12px",
+                    overflowX: testiOverflowing ? "auto" : "hidden", justifyContent: testiOverflowing ? "flex-start" : "center",
+                    WebkitOverflowScrolling: "touch", cursor: testiOverflowing ? "grab" : undefined }}>
+                  {(testiSliding ? [...testimonials, ...testimonials, ...testimonials] : testimonials).map((t: any, i: number) =>
+                    renderTestiCard(t, `${t._id}-${i}`, i >= testimonials.length))}
                 </div>
               </div>
-            )}
           </div>
         </div>
       )}

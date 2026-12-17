@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { siteConfig } from "../../src/config/site";
 import { useCart } from "../context/CartContext";
 import { cldImg } from "../lib/img";
+import { FreeDeliveryText, FreeMicrogreensText } from "../components/StoreInfoText";
 
 interface FarmPhoto { id: string; title: string; description: string; imageUrl: string; }
 
@@ -397,8 +398,8 @@ export default function OurFarmsClient({ initialFarmPhotos }: OurFarmsClientProp
               <h4 style={{ color: "#f0c040", fontWeight: 700, marginBottom: "14px", fontSize: "11px", letterSpacing: "0.12em", textTransform: "uppercase" }}>Delivery Info</h4>
               <div style={{ fontSize: "13px", color: "rgba(255,255,255,0.6)", lineHeight: 2 }}>
                 <div>📦 Min order: ₹{DEL.minOrder}</div>
-                <div>🚚 Free delivery above ₹{DEL.freeDeliveryAbove}</div>
-                <div>🎁 Free microgreens above ₹{DEL.freeMicrogreensAbove}</div>
+                <div>🚚 <FreeDeliveryText /></div>
+                <div>🎁 <FreeMicrogreensText /></div>
                 <div>⏰ Order by {DEL.orderCutoff.wednesday} for Wed</div>
                 <div>⏰ Order by {DEL.orderCutoff.saturday} for Sat</div>
               </div>

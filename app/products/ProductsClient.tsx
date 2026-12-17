@@ -7,6 +7,8 @@ import { usePerPage, useScrollToGridAfterPageChange } from "../lib/usePerPage";
 import ProductCard, { PRODUCTS_CARD_CSS } from "../components/ProductCard";
 import { mergeCategoryData } from "../lib/categories";
 import { useOrderingEnabled } from "../lib/storeSettings";
+import { FreeDeliveryText, FreeMicrogreensText } from "../components/StoreInfoText";
+import { useStoreInfo, deliveryCostFor } from "../lib/storeInfo";
 
 interface Product {
   _id: string; name: string; price: number; slug: string;
@@ -208,7 +210,8 @@ function ProductsContent({ initialProducts, initialCategories }: ProductsClientP
   const allCatColor: Record<string, string> = Object.fromEntries(baseCats.map(c => [c.key, c.color]));
   const cartItems = products.filter(p => (cart[p._id] || 0) > 0);
   const cartTotal = cartItems.reduce((s, p) => s + p.price * cart[p._id], 0);
-  const deliveryCost = cartTotal >= DEL.freeDeliveryAbove ? 0 : cartTotal > 0 ? DEL.deliveryCharge : 0;
+  const storeInfo = useStoreInfo(); // admin → Store Info (defaults while loading / on error)
+  const deliveryCost = deliveryCostFor(cartTotal, storeInfo);
   const waOrderUrl = cartItems.length > 0
     ? `https://wa.me/${siteConfig.whatsapp}?text=${encodeURIComponent(
         "Hi QualiFresh! I'd like to order:\n" +
@@ -468,8 +471,8 @@ ${PRODUCTS_CARD_CSS}
               <h4 style={{ color: "#f0c040", fontWeight: 700, marginBottom: "14px", fontSize: "11px", letterSpacing: "0.12em", textTransform: "uppercase" }}>Delivery Info</h4>
               <div style={{ fontSize: "13px", color: "rgba(255,255,255,0.6)", lineHeight: 2 }}>
                 <div>📦 Min order: ₹{DEL.minOrder}</div>
-                <div>🚚 Free delivery above ₹{DEL.freeDeliveryAbove}</div>
-                <div>🎁 Free microgreens above ₹{DEL.freeMicrogreensAbove}</div>
+                <div>🚚 <FreeDeliveryText /></div>
+                <div>🎁 <FreeMicrogreensText /></div>
                 <div>⏰ Order by {DEL.orderCutoff.wednesday} for Wed</div>
                 <div>⏰ Order by {DEL.orderCutoff.saturday} for Sat</div>
               </div>

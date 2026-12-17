@@ -3,20 +3,33 @@
 // button, Escape, focus trap, no background scroll, keyboard-safe footer), styles, quantity/weight
 // rules, the live totals preview and the product search. Moved here unchanged from OrderEditPanel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { siteConfig } from "../../src/config/site";
 import { cldImg } from "../lib/img";
+import { DEFAULT_STORE_INFO, type StoreInfo } from "../lib/storeInfo";
 import { DIALOG_CSS } from "./AdminDialog";
 
-const { delivery: DEL } = siteConfig;
 export const MAX_QTY = 999;
 
 export const rupees = (n: number) => `₹${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
-/** Live preview only (the server's numbers are final): price × weight when weighed, else price × qty. */
-export function totalsOf(lines: { qty: number; price: number; weight?: number | null }[]) {
+/** Live preview only (the server's numbers are final): price × weight when weighed, else price × qty.
+ *  rule: the current Store Info (useStoreInfo); waived: Edit order "Waive delivery charge". */
+export function totalsOf(lines: { qty: number; price: number; weight?: number | null }[], rule: Pick<StoreInfo, "freeDeliveryFrom" | "deliveryCharge"> = DEFAULT_STORE_INFO, waived = false) {
   const sub = lines.reduce((s, l) => s + (typeof l.weight === "number" ? Math.round(l.price * 100 * l.weight) : Math.round(l.price * 100) * l.qty), 0);
-  const del = sub === 0 || sub >= DEL.freeDeliveryAbove * 100 ? 0 : DEL.deliveryCharge * 100;
+  const del = waived || sub === 0 || sub >= rule.freeDeliveryFrom * 100 ? 0 : rule.deliveryCharge * 100;
   return { subtotal: sub / 100, deliveryCharge: del / 100, total: (sub + del) / 100 };
+}
+
+/** Rule of orders placed before each order stored its own rule: free from ₹600, else ₹50 (= server LEGACY_DELIVERY_RULE). */
+export const LEGACY_DELIVERY_RULE = { freeDeliveryFrom: 600, deliveryCharge: 50 } as const;
+
+/** Edit order: the delivery rule for an EXISTING order — same as the server (config/pricing.ts
+ *  orderDeliveryRule): ALWAYS the rule stored on the order when it was placed, never the current
+ *  Store Info; orders without a stored rule use 600 / 50. */
+export function editRuleOf(order: { ruleFreeDeliveryFrom?: number; ruleDeliveryCharge?: number }): Pick<StoreInfo, "freeDeliveryFrom" | "deliveryCharge"> {
+  const ok = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  return ok(order.ruleFreeDeliveryFrom) && ok(order.ruleDeliveryCharge)
+    ? { freeDeliveryFrom: order.ruleFreeDeliveryFrom, deliveryCharge: order.ruleDeliveryCharge }
+    : { ...LEGACY_DELIVERY_RULE };
 }
 
 export function qtyError(v: string) {

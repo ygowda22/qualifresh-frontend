@@ -25,6 +25,7 @@ export interface InvoiceOrder {
   subtotal: number;
   deliveryCharge: number;
   total: number;
+  deliveryWaived?: boolean; // admin waived the delivery charge → "Free (waived)"
 }
 
 // name + small grey label (pack size, or "1 piece · billed by actual weight"); qty/rate carry units
@@ -235,7 +236,7 @@ export function buildInvoice(order: InvoiceOrder, cfg: InvoiceConfig = invoiceCo
     customer: { name, nameOriginal: bill.nameOriginal, phone, address },
     rows,
     subTotal: inr(Number(order.subtotal) || 0),
-    delivery_: Number(order.deliveryCharge) ? inr(Number(order.deliveryCharge)) : "Free",
+    delivery_: Number(order.deliveryCharge) ? inr(Number(order.deliveryCharge)) : order.deliveryWaived === true ? "Free (waived)" : "Free",
     roundOff: ro === 0 ? inr(0) : `${ro > 0 ? "+" : "−"}${inr(Math.abs(ro))}`,
     totalText: inr(totalRounded),
     totalRounded,

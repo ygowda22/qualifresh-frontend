@@ -11,6 +11,8 @@ import { cldImg } from "./lib/img";
 import { usePerPage, useScrollToGridAfterPageChange } from "./lib/usePerPage";
 import ProductCard from "./components/ProductCard";
 import { useOrderingEnabled } from "./lib/storeSettings";
+import { FreeDeliveryText, FreeMicrogreensText } from "./components/StoreInfoText";
+import { useStoreInfo, deliveryCostFor } from "./lib/storeInfo";
 
 const { delivery: DEL } = siteConfig;
 
@@ -621,7 +623,8 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
   const cartItems  = products.filter(p => cart[p._id]);
   const cartCount  = Object.values(cart).reduce((a: number, b) => a + (b as number), 0);
   const cartTotal  = products.reduce((s, p) => s + (cart[p._id] || 0) * p.price, 0);
-  const deliveryCost = cartTotal >= DEL.freeDeliveryAbove ? 0 : cartTotal > 0 ? DEL.deliveryCharge : 0;
+  const storeInfo = useStoreInfo(); // admin → Store Info (defaults while loading / on error)
+  const deliveryCost = deliveryCostFor(cartTotal, storeInfo);
 
   // WhatsApp URL with full cart details — used by all WA buttons on this page
   const homeWaUrl = cartItems.length > 0
@@ -1490,8 +1493,8 @@ export default function HomeClient({ initialProducts, initialFarmPhotos, initial
                      <h4 style={{ color: "#f0c040", fontWeight: 700, marginBottom: "14px", fontSize: "11px", letterSpacing: "0.12em", textTransform: "uppercase" }}>Delivery Info</h4>
                      <div style={{ fontSize: "13px", color: "rgba(255,255,255,0.6)", lineHeight: 2 }}>
                        <div>📦 Min order: ₹{DEL.minOrder}</div>
-                       <div>🚚 Free delivery above ₹{DEL.freeDeliveryAbove}</div>
-                       <div>🎁 Free microgreens above ₹{DEL.freeMicrogreensAbove}</div>
+                       <div>🚚 <FreeDeliveryText /></div>
+                       <div>🎁 <FreeMicrogreensText /></div>
                        <div>⏰ Order by {DEL.orderCutoff.wednesday} for Wed</div>
                        <div>⏰ Order by {DEL.orderCutoff.saturday} for Sat</div>
                      </div>

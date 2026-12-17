@@ -12,7 +12,7 @@ import KpiOrders, { OrderRows } from "./KpiOrders";
 import { categoryColor, categorySlot } from "./categoryColors";
 import CustomerCard from "./CustomerCard";
 import CustomerName, { nameSearchText, nameText } from "../CustomerName";
-import { siteConfig } from "../../../src/config/site";
+import { useStoreInfo } from "../../lib/storeInfo";
 
 const REFRESH_MS = 5 * 60 * 1000;
 const INSIGHT_ICON: Record<string, string> = { busiestDay: "📅", topProduct: "🏆", drop: "📉", rise: "📈", winBack: "👋" };
@@ -22,12 +22,11 @@ const H3: React.CSSProperties = { margin: "0 0 .8rem", fontSize: 14, fontWeight:
 const CHIP = (on: boolean): React.CSSProperties => ({ padding: "7px 12px", borderRadius: 999, border: `1.5px solid ${on ? QTY : "#e5e7eb"}`, background: on ? "#f0fdf4" : "#fff", color: on ? "#166534" : INK2, fontWeight: 600, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" });
 const LINK_BTN: React.CSSProperties = { border: "none", background: "none", padding: 0, color: "#166534", fontWeight: 700, fontSize: 12.5, cursor: "pointer", textDecoration: "underline" };
 
-const FREE_DELIVERY = siteConfig.delivery.freeDeliveryAbove;
-// ⓘ texts in plain words (owner, 06-12-2026)
+// ⓘ texts in plain words (owner, 06-12-2026); the aov "Good" line names Store Info's free-delivery amount
 const KPI_INFO: Record<string, { what: string; how: string; good: string }> = {
   revenue: { what: "The money from orders in this period.", how: "We add up the orders (by the day they were ordered). Cancelled orders and delivery fees are not counted. If a product or category is picked, only that part of each order counts.", good: "It grows week by week." },
   orders: { what: "How many orders came in.", how: "Every order in this period, except cancelled ones.", good: "Steady or growing." },
-  aov: { what: "How much one order is worth on average.", how: "Revenue ÷ number of orders.", good: `Higher means bigger baskets${FREE_DELIVERY ? ` (₹${FREE_DELIVERY}+ gets free delivery)` : ""}.` },
+  aov: { what: "How much one order is worth on average.", how: "Revenue ÷ number of orders.", good: "Higher means bigger baskets." },
   customers: { what: "How many different people ordered.", how: "One mobile number = one person. “First-time” = their very first order with us is in this period.", good: "Some first-time customers every week, and regulars keep ordering." },
   repeat: { what: "Of the people who ordered in this period, how many had ordered from us before.", how: "Repeat customers ÷ all customers. Example: 6 of 10 had ordered before = 60%.", good: "Higher is better. Above about 60% means people keep coming back." },
 };
@@ -35,6 +34,8 @@ const LIST_H = 250; // every scroll list on the dashboard has this height (px)
 
 function InfoButton({ id, open, onToggle }: { id: string; open: boolean; onToggle: (id: string | null) => void }) {
   const info = KPI_INFO[id];
+  const free = useStoreInfo().freeDeliveryFrom;
+  const good = id === "aov" && free ? `Higher means bigger baskets (₹${free}+ gets free delivery).` : info.good;
   return (
     <span style={{ position: "relative" }}>
       <button type="button" aria-label="What this means" aria-expanded={open}
@@ -43,7 +44,7 @@ function InfoButton({ id, open, onToggle }: { id: string; open: boolean; onToggl
       {open && (
         <span role="note" onClick={e => e.stopPropagation()}
           style={{ position: "absolute", right: -6, top: 22, zIndex: 20, width: 250, maxWidth: "80vw", background: "#111827", color: "#fff", borderRadius: 10, padding: "10px 12px", fontSize: 12, lineHeight: 1.5, textAlign: "left", fontWeight: 400, boxShadow: "0 8px 22px rgba(0,0,0,.2)", cursor: "default" }}>
-          <b>What:</b> {info.what}<br /><b>How:</b> {info.how}<br /><b>Good:</b> {info.good}
+          <b>What:</b> {info.what}<br /><b>How:</b> {info.how}<br /><b>Good:</b> {good}
         </span>
       )}
     </span>
@@ -160,14 +161,14 @@ export default function SalesDashboard({ apiBase, token, onUnauthorized, statusC
 
   // "Filtered by" stays in view while scrolling. CSS sticky can't work here (the admin <main> has
   // overflow:auto but the window scrolls), so the bar is pinned with position:fixed once its slot leaves
-  // the top — below the phone's sticky tab bar when that is showing.
+  // the top — below the phone's sticky top bar (AdminMobileMenu) when that is showing.
   const hasChips = chips.length > 0;
   useEffect(() => {
     if (!hasChips) { setPin(null); return; }
     const place = () => {
       const slot = slotRef.current, root = rootRef.current, bar = barRef.current;
       if (!slot || !root || !bar) return;
-      const nav = document.querySelector(".admin-mobile-nav");
+      const nav = document.querySelector("[data-admin-mobile-bar]");
       const navR = nav && getComputedStyle(nav).display !== "none" ? nav.getBoundingClientRect() : null;
       const top = navR && navR.bottom > 0 ? Math.round(navR.bottom) : 0;
       const sr = slot.getBoundingClientRect(), rr = root.getBoundingClientRect();

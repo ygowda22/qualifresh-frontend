@@ -44,9 +44,12 @@ export const siteConfig = {
   },
 
   // ── Delivery Rules ─────────────────────────────────────────
+  // freeDeliveryAbove / deliveryCharge / freeMicrogreensAbove are only the FALLBACK defaults: the live
+  // values come from admin → Store Info (app/lib/storeInfo.ts → useStoreInfo). They must match the
+  // backend defaults (src/config/storeInfo.ts); a backend test pins this. minOrder is display text only.
   delivery: {
     minOrder:             350,
-    freeDeliveryAbove:    600,
+    freeDeliveryAbove:    500,
     deliveryCharge:       50,
     freeMicrogreensAbove: 1500,
     days:                 ["Wed", "Sat"],

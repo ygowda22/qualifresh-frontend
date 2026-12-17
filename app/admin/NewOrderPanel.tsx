@@ -12,6 +12,7 @@ import DeliveryDatePicker from "./DeliveryDatePicker";
 import type { EditableOrder } from "./OrderEditPanel";
 import { normalizeMobile } from "./mobile";
 import { hasEnglishName } from "./CustomerName";
+import { useStoreInfo } from "../lib/storeInfo";
 import { PICK_DELIVERY_DATE, dayDateTime12, deliveryDateError, earliestOrderDate, fullDayDate, isIsoDate, latestDeliveryDate, orderedAtError, zonedLocal, zonedLocalToDate } from "./orderDates";
 
 const API = "/backend";
@@ -113,6 +114,8 @@ export default function NewOrderPanel({ products, deliveryCfg, token, onClose, o
     if (day && deliveryDate && deliveryDate < day) { setDeliveryDate(""); clearServer("deliveryDate"); }
   }
 
+  const storeInfo = useStoreInfo(); // admin → Store Info: the delivery rule for the live preview (the server's is final)
+
   // ── derived ───────────────────────────────────────────────────────────────
   const orderedIsNow = showsNow; // cleared or empty → saved as the time of "Create order"
   const orderedDate = orderedIsNow ? now : zonedLocalToDate(orderedLocal, tz);
@@ -129,7 +132,7 @@ export default function NewOrderPanel({ products, deliveryCfg, token, onClose, o
   const lineErr = (l: Line) => qtyError(l.qty) || (isPerKg(l.product) ? weightError(l.weight) : "");
   const hasErrors = Object.values(errs).some(Boolean) || lines.some(lineErr);
   const err = (k: string) => serverErrors[k] || (showErrors || (k === "orderedAt" && orderedTouched) || (k === "deliveryDate" && !!deliveryDate) ? errs[k] : "");
-  const totals = totalsOf(lines.map(l => ({ qty: qtyError(l.qty) ? 0 : Number(l.qty), price: Number(l.product.price), weight: weighOf(l) })));
+  const totals = totalsOf(lines.map(l => ({ qty: qtyError(l.qty) ? 0 : Number(l.qty), price: Number(l.product.price), weight: weighOf(l) })), storeInfo);
   const duplicates = lookup && lookup.mobile === ten && deliveryDate ? lookup.openOrders.filter(o => o.deliveryDate === deliveryDate) : [];
   const dirty = !!(mobile.trim() || name.trim() || email.trim() || address.trim() || notes.trim() || deliveryDate || lines.length || orderedTouched
     || source !== "whatsapp" || status !== "confirmed" || city.trim() !== "Pune");

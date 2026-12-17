@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { cldImg } from "../lib/img";
 import { isPerKg, qtyText, kg, inr2, rateUnit } from "../lib/orderItemText";
 import { todayIn, type DeliveryConfig } from "../lib/deliverySlots";
-import { MAX_QTY, ORDER_PANEL_CSS, ProductSearch, qtyError, rupees, totalsOf, usePanelShell, weightError, type CatalogueProduct } from "./orderPanelKit";
+import { MAX_QTY, ORDER_PANEL_CSS, ProductSearch, editRuleOf, qtyError, rupees, totalsOf, usePanelShell, weightError, type CatalogueProduct } from "./orderPanelKit";
 import DeliveryDatePicker from "./DeliveryDatePicker";
 import { PICK_DELIVERY_DATE, dayDateTime12, deliveryDateError, isIsoDate, latestDeliveryDate } from "./orderDates";
 import CustomerName from "./CustomerName";
@@ -40,6 +40,9 @@ export interface EditableOrder {
   guestName?: string; user?: { name?: string; phone?: string } | null; createdBy?: { email?: string; at?: string } | null;
   guestPhone?: string;
   nameEnglish?: string; nameCorrection?: { by?: string; at?: string } | null; // admin display (server)
+  deliveryWaived?: boolean; // admin waived the delivery charge (server; admin responses only)
+  ruleFreeDeliveryFrom?: number; // delivery rule stored when the order was placed (server; admin responses only)
+  ruleDeliveryCharge?: number;
 }
 
 /** 10-digit mobile like the server's grouping (strip non-digits and a leading 91), or "". */
@@ -103,6 +106,7 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
   const [deliveryDate, setDeliveryDate] = useState(initialOrder.deliveryDate || "");
   const [dateServerError, setDateServerError] = useState("");
   const [now] = useState(() => new Date());
+  const [waived, setWaived] = useState(initialOrder.deliveryWaived === true); // "Waive delivery charge" tickbox
   const panelRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
 
@@ -110,7 +114,8 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
   const itemsEditable = EDITABLE_STATUSES.includes(order.status);
   const originalKey = useMemo(() => JSON.stringify(baseItems.map(i => [i.productId ? String(i.productId) : i.name, i.quantity, i.price, typeof i.weightKg === "number" ? i.weightKg : null])), [baseItems]);
   const currentKey = JSON.stringify(lines.map(l => [l.productId ?? l.name, Number(l.qty), Number(l.price), l.weight.trim() ? Number(l.weight) : null]));
-  const itemsDirty = itemsEditable && (mergedOnOpen || currentKey !== originalKey);
+  const waiveDirty = itemsEditable && waived !== (order.deliveryWaived === true);
+  const itemsDirty = itemsEditable && (mergedOnOpen || currentKey !== originalKey || waiveDirty); // the waive is saved with the items
   const orderedAt = order.orderedAt || order.createdAt;
   const orderDay = orderedAt ? todayIn(deliveryCfg.timeZone, new Date(orderedAt)) : "";
   const dateDirty = !!deliveryDate && deliveryDate !== (order.deliveryDate || "");
@@ -123,7 +128,13 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
   const canSave = !dateMissing && dirty && (!itemsEditable || lines.length > 0) && !invalid && !dateError && !saving;
   const saveEnabled = canSave || (blockedByDate && !saving);
   const before = { subtotal: order.subtotal, deliveryCharge: order.deliveryCharge, total: order.total };
-  const after = totalsOf(lines.map(l => ({ qty: qtyError(l.qty) ? 0 : Number(l.qty), price: priceError(l.price) ? 0 : Number(l.price), weight: weighOf(l) })));
+  // nothing changed in items / waive → the order's totals as they are (no delivery change on open);
+  // otherwise the order's OWN stored rule (never the current Store Info; older orders 600 / 50; waived → ₹0)
+  const after = itemsDirty
+    ? totalsOf(lines.map(l => ({ qty: qtyError(l.qty) ? 0 : Number(l.qty), price: priceError(l.price) ? 0 : Number(l.price), weight: weighOf(l) })), editRuleOf(order), waived)
+    : before;
+  const deliveryChanged = after.deliveryCharge !== before.deliveryCharge || waived !== (order.deliveryWaived === true);
+  const deliveryText = (charge: number, w: boolean) => (charge === 0 ? (w ? "Free (waived)" : "FREE") : rupees(charge));
   const customer = order.guestName || order.user?.name || "Guest";
 
   const { askDiscard, setAskDiscard, finish, requestClose, onKeyDown, closedRef, sheetStyle } = usePanelShell({
@@ -169,6 +180,7 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
         const r = await send(`${API}/api/orders/${order._id}/items`, {
           items: lines.map(l => ({ productId: l.productId, name: l.name, slug: l.slug, quantity: Number(l.qty), price: Number(l.price), ...(weighOf(l) !== null ? { weightKg: weighOf(l) } : {}) })),
           expectedUpdatedAt: order.updatedAt || order.createdAt,
+          deliveryWaived: waived,
         });
         if (r.status === 401) { closedRef.current = true; onUnauthorized(); return; }
         const d = await r.json().catch(() => ({}));
@@ -192,7 +204,7 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
           if (itemsSaved) {
             // the items are saved: show that, keep the panel open with the saved copy as the new original
             setOrder(cur); setBaseItems(Array.isArray(cur.items) ? cur.items : []); setMergedOnOpen(false);
-            setLines(linesFromOrder(cur, products).lines); onPartialSave(cur);
+            setLines(linesFromOrder(cur, products).lines); setWaived(cur.deliveryWaived === true); onPartialSave(cur);
             setError({ message: `Items saved. The delivery date was not saved: ${msg}`, reload: r.status === 409 });
           } else if (r.status === 409) setError({ message: msg, reload: true });
           else if (d.field === "deliveryDate") setDateServerError(msg);
@@ -203,7 +215,7 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
       }
       finish(() => onSaved(cur));
     } catch {
-      if (itemsSaved) { setOrder(cur); setBaseItems(Array.isArray(cur.items) ? cur.items : []); setMergedOnOpen(false); setLines(linesFromOrder(cur, products).lines); onPartialSave(cur); }
+      if (itemsSaved) { setOrder(cur); setBaseItems(Array.isArray(cur.items) ? cur.items : []); setMergedOnOpen(false); setLines(linesFromOrder(cur, products).lines); setWaived(cur.deliveryWaived === true); onPartialSave(cur); }
       setError({ message: itemsSaved ? "Items saved. The delivery date was not saved — check your connection and try again." : "Couldn't save. Check your connection and try again." });
     } finally {
       savingRef.current = false; setSaving(false);
@@ -216,7 +228,7 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
     const next = linesFromOrder(fresh, products);
     setOrder(fresh); setLines(next.lines); setMergedOnOpen(next.merged); setFieldErrors({}); setConfirmRemove(null);
     setBaseItems(Array.isArray(fresh.items) ? fresh.items : []); // the fresh copy is the new "original"
-    setDeliveryDate(fresh.deliveryDate || ""); setDateServerError("");
+    setDeliveryDate(fresh.deliveryDate || ""); setDateServerError(""); setWaived(fresh.deliveryWaived === true);
   }
 
   return (
@@ -328,12 +340,23 @@ export default function OrderEditPanel({ order: initialOrder, products, delivery
           })}
 
           {itemsEditable && <ProductSearch products={products} onPick={addProduct} />}
+
+          {itemsEditable && (
+            <label data-waive style={{ display: "flex", alignItems: "flex-start", gap: "10px", fontSize: "13.5px", color: "#374151", cursor: "pointer", marginTop: "14px", padding: "10px 12px", background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: "10px" }}>
+              <input type="checkbox" checked={waived} onChange={e => { setWaived(e.target.checked); setError(null); }}
+                style={{ width: "18px", height: "18px", accentColor: "#2d8a4e", flexShrink: 0, margin: "1px 0 0" }} aria-describedby="oe-waive-hint" />
+              <span>
+                <span style={{ fontWeight: 600 }}>Waive delivery charge</span>
+                <span id="oe-waive-hint" style={{ display: "block", fontSize: "11.5px", color: "#6b7280", marginTop: "2px" }}>Delivery ₹0 for this order. Untick to charge the normal rule again.</span>
+              </span>
+            </label>
+          )}
         </div>
 
         <div className="oe-foot adm-foot">
           <div style={{ display: "grid", gridTemplateColumns: "1fr auto", rowGap: "3px", fontSize: "13px", color: "#374151", marginBottom: "10px" }} aria-live="polite">
             <span>Subtotal</span><span data-summary="subtotal">{rupees(before.subtotal)} → <strong>{rupees(after.subtotal)}</strong></span>
-            <span>Delivery</span><span data-summary="delivery">{before.deliveryCharge === 0 ? "FREE" : rupees(before.deliveryCharge)} → <strong>{after.deliveryCharge === 0 ? "FREE" : rupees(after.deliveryCharge)}</strong></span>
+            <span>Delivery</span><span data-summary="delivery">{deliveryChanged ? <>{deliveryText(before.deliveryCharge, order.deliveryWaived === true)} → <strong>{deliveryText(after.deliveryCharge, waived)}</strong></> : deliveryText(before.deliveryCharge, order.deliveryWaived === true)}</span>
             <span style={{ fontWeight: 800, color: "#111827" }}>Total</span><span data-summary="total" style={{ fontWeight: 800, color: "#111827" }}>{rupees(before.total)} → {rupees(after.total)}</span>
           </div>
           {error && (

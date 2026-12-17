@@ -10,11 +10,11 @@ import { useDeliverySlots, slotValue, slotOptionText, slotPayload, slotValueText
 import { useOrderingEnabled, refreshOrderingEnabled, isOrderingPausedResponse, ORDERING_PAUSED_MESSAGE, ORDERING_PAUSED_BANNER, PAUSED_BANNER_STYLE } from "../lib/storeSettings";
 import { rememberReviewOrder } from "../lib/reviewDevice";
 import ReviewPrompt from "./ReviewPrompt";
+import { useStoreInfo, refreshStoreInfo, deliveryCostFor, setStoreInfoLocal, isDeliveryChangedResponse, DELIVERY_CHANGED_MESSAGE } from "../lib/storeInfo";
 
 interface Props { activePage?: "about-us" | "our-farms" | "products" | "contact"; }
 interface Product { _id: string; name: string; price: number; slug: string; imageUrl?: string; category: string; quantityLabel?: string; stock?: number; }
 
-const { delivery: DEL } = siteConfig;
 const PRICES_CHANGED_MSG = "Some prices have changed. Please review your cart.";
 
 function CartSvg() {
@@ -223,7 +223,10 @@ export default function SiteNav({ activePage }: Props) {
   const cartItems = products.filter(p => (cart[p._id] || 0) > 0);
   const cartCount = Object.values(cart).reduce((a, b) => a + b, 0);
   const cartTotal = cartItems.reduce((s, p) => s + p.price * cart[p._id], 0);
-  const deliveryCost = cartTotal >= DEL.freeDeliveryAbove ? 0 : cartTotal > 0 ? DEL.deliveryCharge : 0;
+  const storeInfo = useStoreInfo(); // admin → Store Info (defaults while loading / on error)
+  // opening the cart or the WhatsApp popup re-reads Store Info, so the charge shown is the current one
+  useEffect(() => { if (showCart || waPopupOpen) refreshStoreInfo(); }, [showCart, waPopupOpen]);
+  const deliveryCost = deliveryCostFor(cartTotal, storeInfo);
   const grandTotal = cartTotal + deliveryCost;
   const hasOutOfStockItem = cartItems.some(p => p.stock === 0);
 
@@ -381,6 +384,7 @@ export default function SiteNav({ activePage }: Props) {
       const d = await r.json();
       if (isOrderingPausedResponse(r.status, d)) { setPausedHit("drawer"); setCkError(d.message || ORDERING_PAUSED_MESSAGE); refreshOrderingEnabled(); return; } // cart kept
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setCkError(PRICES_CHANGED_MSG); return; }
+      if (isDeliveryChangedResponse(r.status, d)) { setStoreInfoLocal(d.storeInfo); setCkError(d.message || DELIVERY_CHANGED_MESSAGE); return; } // Store Info changed: new totals shown, customer confirms again
       if (isSlotError(d.code)) { ckDelivery.recompute(); setCkError(d.message); setCartStep(2); return; } // date passed: dates refresh
       if (!r.ok) { setCkError(d.message || "Order failed. Please try again."); return; }
       fetch(`/backend/api/orders/${d._id}/notify`, { method: "POST", headers: { "Content-Type": "application/json" } }).catch(() => { });
@@ -408,6 +412,7 @@ export default function SiteNav({ activePage }: Props) {
       const d = await r.json();
       if (isOrderingPausedResponse(r.status, d)) { setPausedHit("popup"); setWaError(d.message || ORDERING_PAUSED_MESSAGE); refreshOrderingEnabled(); return; } // cart kept
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setWaError(PRICES_CHANGED_MSG); return; }
+      if (isDeliveryChangedResponse(r.status, d)) { setStoreInfoLocal(d.storeInfo); setWaError(d.message || DELIVERY_CHANGED_MESSAGE); return; } // Store Info changed: new totals shown, customer confirms again
       if (isSlotError(d.code)) { waDelivery.recompute(); setWaSlot(""); setWaError(d.message); return; } // pick again
       if (!r.ok) { setWaError(d.message || "Order failed. Please try again."); return; }
       window.open(d.whatsappMessageUrl, "_blank");
@@ -853,9 +858,9 @@ export default function SiteNav({ activePage }: Props) {
                     <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: "16px", marginBottom: "12px", borderTop: "1px solid #e5e7eb", paddingTop: "9px" }}>
                       <span>Total</span><span style={{ color: "#1a3c2e" }}>₹{grandTotal}</span>
                     </div>
-                    {cartTotal > 0 && cartTotal < DEL.freeDeliveryAbove && (
+                    {cartTotal > 0 && cartTotal < storeInfo.freeDeliveryFrom && (
                       <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: "7px", padding: "7px 10px", fontSize: "11.5px", color: "#166534", marginBottom: "10px" }}>
-                        🚚 Add ₹{DEL.freeDeliveryAbove - cartTotal} more for <strong>free delivery!</strong>
+                        🚚 Add ₹{storeInfo.freeDeliveryFrom - cartTotal} more for <strong>free delivery!</strong>
                       </div>
                     )}
                     {hasOutOfStockItem && (

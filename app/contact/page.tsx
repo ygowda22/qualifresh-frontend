@@ -1,6 +1,8 @@
 "use client";
 import { useState, useEffect } from "react";
 import { siteConfig } from "../../src/config/site";
+import { FreeDeliveryText, FreeMicrogreensText } from "../components/StoreInfoText";
+import { useStoreInfo } from "../lib/storeInfo";
 
 const { delivery: DEL } = siteConfig;
 
@@ -18,6 +20,7 @@ function FacebookIcon() {
 }
 
 export default function ContactPage() {
+  const storeInfo = useStoreInfo(); // admin → Store Info (defaults while loading)
   const [name, setName]     = useState("");
   const [email, setEmail]   = useState("");
   const [phone, setPhone]   = useState("");
@@ -156,7 +159,7 @@ export default function ContactPage() {
                 { label: "Wednesday orders by", value: DEL.orderCutoff.wednesday },
                 { label: "Saturday orders by", value: DEL.orderCutoff.saturday },
                 { label: "Min Order", value: `₹${DEL.minOrder}` },
-                { label: "Free Delivery Above", value: `₹${DEL.freeDeliveryAbove}` },
+                { label: "Free Delivery From", value: `₹${storeInfo.freeDeliveryFrom}` },
               ].map(r => (
                 <div key={r.label} style={{ display: "flex", justifyContent: "space-between", fontSize: "13px", padding: "5px 0", borderBottom: "1px solid #f0fdf4" }}>
                   <span style={{ color: "#6b7280" }}>{r.label}</span>
@@ -289,8 +292,8 @@ export default function ContactPage() {
               <h4 style={{ color: "#f0c040", fontWeight: 700, marginBottom: "14px", fontSize: "11px", letterSpacing: "0.12em", textTransform: "uppercase" }}>Delivery Info</h4>
               <div style={{ fontSize: "13px", color: "rgba(255,255,255,0.6)", lineHeight: 2 }}>
                 <div>📦 Min order: ₹{DEL.minOrder}</div>
-                <div>🚚 Free delivery above ₹{DEL.freeDeliveryAbove}</div>
-                <div>🎁 Free microgreens above ₹{DEL.freeMicrogreensAbove}</div>
+                <div>🚚 <FreeDeliveryText /></div>
+                <div>🎁 <FreeMicrogreensText /></div>
                 <div>⏰ Order by {DEL.orderCutoff.wednesday} for Wed</div>
                 <div>⏰ Order by {DEL.orderCutoff.saturday} for Sat</div>
               </div>

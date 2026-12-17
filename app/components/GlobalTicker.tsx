@@ -1,20 +1,21 @@
 "use client";
 import { usePathname } from "next/navigation";
 import { siteConfig } from "../../src/config/site";
+import { useStoreInfo, freeDeliveryText, freeMicrogreensText } from "../lib/storeInfo";
 
 const { delivery: DEL } = siteConfig;
 
-const ITEMS = [
-  `📅 Delivery: ${DEL.days.join(" & ")}`,
-  `📦 Min order ₹${DEL.minOrder}`,
-  `🚚 Free delivery above ₹${DEL.freeDeliveryAbove}`,
-  `🎁 Free microgreens above ₹${DEL.freeMicrogreensAbove}`,
-  `📞 ${siteConfig.phoneDisplay}`,
-];
-
 export default function GlobalTicker() {
   const pathname = usePathname();
+  const info = useStoreInfo(); // admin → Store Info (defaults while loading)
   if (!pathname || pathname.startsWith("/admin")) return null;
+  const ITEMS = [
+    `📅 Delivery: ${DEL.days.join(" & ")}`,
+    `📦 Min order ₹${DEL.minOrder}`,
+    `🚚 ${freeDeliveryText(info)}`,
+    `🎁 ${freeMicrogreensText(info)}`,
+    `📞 ${siteConfig.phoneDisplay}`,
+  ];
   return (
     <>
       <style>{`

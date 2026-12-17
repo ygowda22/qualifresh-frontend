@@ -7,6 +7,8 @@ import AdminActionButton from "./AdminActionButton";
 import CustomerName from "./CustomerName";
 import AdminDialog from "./AdminDialog";
 import ReviewsTab, { type ReviewRow } from "./reviews/ReviewsTab";
+import StoreInfoTab from "./storeinfo/StoreInfoTab";
+import AdminMobileMenu from "./AdminMobileMenu";
 import { slugify, slugOwner } from "./slug";
 import { matchesUser } from "./userSearch";
 import { listText, isWeighed, type ProductUnitInfo } from "../lib/orderItemText";
@@ -117,7 +119,7 @@ function Field({ label, required, children }: { label: string; required?: boolea
 }
 const inputStyle: React.CSSProperties = { width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1.5px solid #e5e7eb", fontSize: "13.5px", boxSizing: "border-box", background: "#fff", color: "#111827" };
 
-const ADMIN_TABS = ["dashboard", "orders", "products", "users", "reviews", "settings"] as const;
+const ADMIN_TABS = ["dashboard", "orders", "products", "users", "reviews", "storeinfo", "settings"] as const;
 type AdminTab = typeof ADMIN_TABS[number];
 
 /** Keep the first visible row in view when the page size changes. */
@@ -187,6 +189,7 @@ export default function AdminPage() {
   // ── Customer reviews ──────────────────────────────────────────────────────
   const [reviewBadge, setReviewBadge]           = useState(0);  // to approve + private feedback not followed up
   const [reviewsReload, setReviewsReload]       = useState(0);  // bump → the Reviews tab reloads
+  const [mobileMenuOpen, setMobileMenuOpen]     = useState(false); // phones: ☰ drawer
   const [approvingReview, setApprovingReview]   = useState<ReviewRow | null>(null); // testimonial popup in "approve" mode
   const [askForReviews, setAskForReviews]       = useState<boolean | undefined>(undefined); // Settings switch; undefined = not loaded
   const [askSaving, setAskSaving]               = useState(false);
@@ -1136,6 +1139,7 @@ export default function AdminPage() {
     { id: "products",  icon: "🥬", label: "Products"  },
     { id: "users",     icon: "👥", label: "Users"     },
     { id: "reviews",   icon: "⭐", label: "Reviews"   },
+    { id: "storeinfo", icon: "🏪", label: "Store Info" },
     { id: "settings",  icon: "⚙️",  label: "Settings"  },
   ] as const;
   // testimonial popup for a customer review (approving, or editing a verified one): message + stars read-only
@@ -1200,9 +1204,7 @@ export default function AdminPage() {
         .admin-sidebar{width:220px;flex-shrink:0;background:linear-gradient(180deg,#0a1f12 0%,#1a3c2e 100%);display:flex;flex-direction:column;padding:1.5rem 0}
         .admin-sidebar-logo{display:block}
         .admin-sidebar-nav{flex:1;padding:1rem 0.8rem}
-        .admin-mobile-nav{display:none}
         .admin-nav-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;margin-left:auto;border-radius:9px;background:#ef4444;color:#fff;font-size:10.5px;font-weight:800;line-height:1;box-sizing:border-box}
-        .admin-mobile-nav .admin-nav-badge{position:absolute;top:-6px;right:-12px;margin:0;min-width:16px;height:16px;font-size:9.5px;padding:0 4px}
         .admin-main{flex:1;min-width:0;overflow:auto;padding:2rem}
         .admin-section{scroll-margin-top:72px}
         .admin-list-table{display:block}
@@ -1233,16 +1235,12 @@ export default function AdminPage() {
         @media(max-width:768px){
           .admin-wrap{flex-direction:column}
           .admin-sidebar{display:none}
-          .admin-mobile-nav{display:flex;background:linear-gradient(90deg,#0a1f12,#1a3c2e);overflow-x:auto;position:sticky;top:0;z-index:200;padding:0;border-bottom:1px solid rgba(255,255,255,0.1)}
-          .admin-mobile-nav::-webkit-scrollbar{display:none}
-          .admin-mobile-nav-btn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 14px;background:none;border:none;cursor:pointer;font-size:11px;font-weight:600;white-space:nowrap;border-bottom:2px solid transparent;transition:all .15s;flex-shrink:0}
           .admin-main{padding:1rem}
           .admin-charts-row{grid-template-columns:1fr!important}
           .admin-recent-row{grid-template-columns:1fr!important}
           .admin-stat-cards{grid-template-columns:1fr!important}
         }
         @media(max-width:480px){
-          .admin-mobile-nav-btn{padding:8px 10px;font-size:10px}
           .admin-main{padding:0.75rem}
           .admin-table-wrap table td:last-child{white-space:nowrap}
           .admin-prod-actions{display:flex!important;flex-wrap:wrap!important;gap:4px!important}
@@ -1278,21 +1276,9 @@ export default function AdminPage() {
         </div>
       </aside>
 
-      {/* Mobile tab bar — mobile only */}
-      <div className="admin-mobile-nav">
-        {navItems.map(item => (
-          <button key={item.id} className="admin-mobile-nav-btn"
-            onClick={() => setTab(item.id as AdminTab)}
-            style={{ color: tab === item.id ? "#a3e635" : "rgba(255,255,255,0.55)", borderBottomColor: tab === item.id ? "#a3e635" : "transparent" }}>
-            <span style={{ fontSize: "18px", position: "relative" }}>{item.icon}{navBadge(item.id)}</span>
-            {item.label}
-          </button>
-        ))}
-        <button className="admin-mobile-nav-btn" onClick={logout} style={{ color: "#fca5a5", borderBottomColor: "transparent" }}>
-          <span style={{ fontSize: "18px" }}>🚪</span>
-          Logout
-        </button>
-      </div>
+      {/* Top bar + ☰ drawer — phones only (768px and below) */}
+      <AdminMobileMenu items={navItems} current={tab} open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}
+        onSelect={id => setTab(id as AdminTab)} onLogout={logout} reviewBadge={reviewBadge} />
 
       {/* Main content */}
       <main className="admin-main">
@@ -1713,6 +1699,11 @@ export default function AdminPage() {
             onApprove={openApproveReview} onCounts={setReviewBadge} toast={showToast}
             onEditTestimonial={id => { const t = testimonials.find(x => x.id === id); if (t) openTestiModal(t); }}
             onHideTestimonial={hideTestimonial} />
+        )}
+
+        {/* ── STORE INFO (section cards: Delivery & offers) ── */}
+        {tab === "storeinfo" && token && (
+          <StoreInfoTab apiBase={API} token={token} onUnauthorized={logout} toast={showToast} />
         )}
 
         {/* ── SETTINGS ── */}

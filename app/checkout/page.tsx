@@ -4,6 +4,7 @@ import { siteConfig } from "../../src/config/site";
 import { useDeliverySlots, slotValue, slotOptionText, slotPayload, slotValueText, isSlotError } from "../lib/deliverySlots";
 import { useOrderingEnabled, refreshOrderingEnabled, isOrderingPausedResponse, ORDERING_PAUSED_MESSAGE } from "../lib/storeSettings";
 import { rememberReviewOrder } from "../lib/reviewDevice";
+import { useStoreInfo, refreshStoreInfo, deliveryCostFor, setStoreInfoLocal, isDeliveryChangedResponse, DELIVERY_CHANGED_MESSAGE } from "../lib/storeInfo";
 
 const { delivery: DEL } = siteConfig;
 const PRICES_CHANGED_MSG = "Some prices have changed. Please review your cart.";
@@ -66,7 +67,9 @@ export default function CheckoutPage() {
 
   const cartItems    = products.filter(p => (cart[p._id] || 0) > 0);
   const cartTotal    = cartItems.reduce((s, p) => s + p.price * cart[p._id], 0);
-  const deliveryCost = cartTotal >= DEL.freeDeliveryAbove ? 0 : cartTotal > 0 ? DEL.deliveryCharge : 0;
+  const storeInfo = useStoreInfo(); // admin → Store Info (defaults while loading / on error)
+  useEffect(() => { refreshStoreInfo(); }, []); // re-read on open (the page may be reached without a reload)
+  const deliveryCost = deliveryCostFor(cartTotal, storeInfo);
   const grandTotal   = cartTotal + deliveryCost;
   const hasOutOfStockItem = cartItems.some(p => p.stock === 0);
 
@@ -102,6 +105,7 @@ export default function CheckoutPage() {
       const d = await r.json();
       if (isOrderingPausedResponse(r.status, d)) { setApiError(d.message || ORDERING_PAUSED_MESSAGE); refreshOrderingEnabled(); return; } // cart kept
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setApiError(PRICES_CHANGED_MSG); return; }
+      if (isDeliveryChangedResponse(r.status, d)) { setStoreInfoLocal(d.storeInfo); setApiError(d.message || DELIVERY_CHANGED_MESSAGE); return; } // Store Info changed: new totals shown, customer confirms again
       if (isSlotError(d.code)) { recompute(); setApiError(d.message); return; }   // e.g. the date passed overnight: dates refresh
       if (!r.ok) { setApiError(d.message || "Order failed. Please try again."); return; }
       fetch(`/backend/api/orders/${d._id}/notify`, { method: "POST", headers: { "Content-Type": "application/json" } }).catch(() => {});
@@ -130,6 +134,7 @@ export default function CheckoutPage() {
       const d = await r.json();
       if (isOrderingPausedResponse(r.status, d)) { setApiError(d.message || ORDERING_PAUSED_MESSAGE); refreshOrderingEnabled(); return; } // cart kept
       if (r.status === 409 && d.code === "PRICES_CHANGED") { applyCurrentPrices(d.items); setApiError(PRICES_CHANGED_MSG); return; }
+      if (isDeliveryChangedResponse(r.status, d)) { setStoreInfoLocal(d.storeInfo); setApiError(d.message || DELIVERY_CHANGED_MESSAGE); return; } // Store Info changed: new totals shown, customer confirms again
       if (isSlotError(d.code)) { recompute(); setApiError(d.message); return; }
       if (!r.ok) { setApiError(d.message || "Order failed. Please try again."); return; }
       window.open(d.whatsappMessageUrl, "_blank");
@@ -370,9 +375,9 @@ export default function CheckoutPage() {
                     <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: "16px", borderTop: "1px solid #e5e7eb", paddingTop: "10px" }}>
                       <span>Total</span><span style={{ color: "#1a3c2e" }}>₹{grandTotal}</span>
                     </div>
-                    {cartTotal > 0 && cartTotal < DEL.freeDeliveryAbove && (
+                    {cartTotal > 0 && cartTotal < storeInfo.freeDeliveryFrom && (
                       <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: "7px", padding: "7px 10px", fontSize: "11.5px", color: "#166534", marginTop: "10px" }}>
-                        🚚 Add ₹{DEL.freeDeliveryAbove - cartTotal} more for <strong>free delivery!</strong>
+                        🚚 Add ₹{storeInfo.freeDeliveryFrom - cartTotal} more for <strong>free delivery!</strong>
                       </div>
                     )}
                   </div>
@@ -386,7 +391,7 @@ export default function CheckoutPage() {
               <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "13px", color: "#4b5563" }}>
                 <div>📅 <strong>Slots:</strong> Wednesday &amp; Saturday</div>
                 <div>📦 <strong>Min order:</strong> ₹{DEL.minOrder}</div>
-                <div>🚚 <strong>Free delivery</strong> above ₹{DEL.freeDeliveryAbove}</div>
+                <div>🚚 <strong>Free delivery</strong> from ₹{storeInfo.freeDeliveryFrom}</div>
                 <div>💳 <strong>Pay on delivery</strong> — no advance</div>
                 <div>🔄 <strong>Free replacement</strong> if not satisfied</div>
               </div>

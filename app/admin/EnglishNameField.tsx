@@ -19,7 +19,9 @@ const EN_CSS = `
 .qf-en-input:focus-visible,.qf-en-save:focus-visible{outline:2px solid #2d8a4e;outline-offset:2px}
 @media(pointer:coarse),(max-width:1023px){.qf-en-input{font-size:16px}.qf-en-save{min-height:44px}}
 `;
-const ENGLISH_NAME = /^[\p{Script=Latin}\p{M}][\p{Script=Latin}\p{M} .'’-]*$/u; // same rule as the server
+// same rule as the server: English letters, digits 0–9, spaces and . ' ’ - / # ( ); no other scripts, no emoji
+const ENGLISH_NAME = /^[\p{Script=Latin}\p{M}0-9][\p{Script=Latin}\p{M}0-9 .'’\-/#()]*$/u;
+const ENGLISH_NAME_MESSAGE = "Use English letters and numbers only (spaces and . ' - / # are fine).";
 
 export default function EnglishNameField({ id, apiBase, token, orderId, value, correction, hasMobile, onSaved, onUnauthorized, compact }: {
   id: string; apiBase: string; token: string;
@@ -37,7 +39,7 @@ export default function EnglishNameField({ id, apiBase, token, orderId, value, c
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const clean = text.replace(/\s+/g, " ").trim();
-  const localErr = clean && !ENGLISH_NAME.test(clean) ? "Use English letters only (spaces, . ' and - are fine)." : clean.length > 100 ? "At most 100 characters." : "";
+  const localErr = clean && !ENGLISH_NAME.test(clean) ? ENGLISH_NAME_MESSAGE : clean.length > 100 ? "At most 100 characters." : "";
   const dirty = clean !== saved.trim();
   const disabled = !hasMobile || !orderId;
 

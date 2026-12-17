@@ -2,6 +2,8 @@
 import { useState, useEffect } from "react";
 import { siteConfig, getDynamicStats } from "../../src/config/site";
 import { cldImg } from "../lib/img";
+import { FreeDeliveryText, FreeMicrogreensText } from "../components/StoreInfoText";
+import { useStoreInfo, freeDeliveryText, freeMicrogreensText } from "../lib/storeInfo";
 
 const { delivery: DEL } = siteConfig;
 
@@ -46,15 +48,15 @@ function QFLogo({ height = 44, dark }: { height?: number; dark?: boolean }) {
   return <img src="/logo.webp" alt="QualiFresh" style={{ height: `${height}px`, width: "auto", display: "block", objectFit: "contain" }} />;
 }
 
-const TICKER_ITEMS = [
-  `📅 Delivery: ${DEL.days.join(" & ")}`,
-  `📦 Min order ₹${DEL.minOrder}`,
-  `🚚 Free delivery above ₹${DEL.freeDeliveryAbove}`,
-  `🎁 Free microgreens above ₹${DEL.freeMicrogreensAbove}`,
-  `📞 ${siteConfig.phoneDisplay}`,
-];
-
 export default function AboutPage() {
+  const info = useStoreInfo(); // admin → Store Info (defaults while loading)
+  const TICKER_ITEMS = [
+    `📅 Delivery: ${DEL.days.join(" & ")}`,
+    `📦 Min order ₹${DEL.minOrder}`,
+    `🚚 ${freeDeliveryText(info)}`,
+    `🎁 ${freeMicrogreensText(info)}`,
+    `📞 ${siteConfig.phoneDisplay}`,
+  ];
   const [mobileMenu, setMobileMenu] = useState(false);
   const [storyImg, setStoryImg]     = useState<string>("");
 
@@ -433,8 +435,8 @@ export default function AboutPage() {
               <h4 style={{ color: "#d4a017", fontWeight: 700, marginBottom: "14px", fontSize: "12.5px", letterSpacing: "1.5px", textTransform: "uppercase" }}>Delivery Info</h4>
               <div style={{ fontSize: "13px", color: "rgba(255,255,255,0.6)", lineHeight: 2 }}>
                 <div>📦 Min order: ₹{DEL.minOrder}</div>
-                <div>🚚 Free delivery above ₹{DEL.freeDeliveryAbove}</div>
-                <div>🎁 Free microgreens above ₹{DEL.freeMicrogreensAbove}</div>
+                <div>🚚 <FreeDeliveryText /></div>
+                <div>🎁 <FreeMicrogreensText /></div>
                 <div>⏰ Order by {DEL.orderCutoff.wednesday} for Wed</div>
                 <div>⏰ Order by {DEL.orderCutoff.saturday} for Sat</div>
               </div>
